@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# crodev build artifacts (created after crodev init)
+build/
+dist/
+.crodev/
+
+# OS
+Thumbs.db
+.DS_Store
