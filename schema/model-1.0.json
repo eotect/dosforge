@@ -1,0 +1,56 @@
+{
+  "$id": "model-1.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "model.toml (contract §9.2)",
+  "type": "object",
+  "required": ["id", "display_name", "config_version", "toolchain", "abi", "template", "assets"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "display_name": {"type": "string", "minLength": 1},
+    "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "toolchain": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "abi": {
+      "type": "object",
+      "required": ["pointer_width", "return_instruction"],
+      "properties": {
+        "pointer_width": {"type": "integer", "enum": [16, 20, 32]},
+        "return_instruction": {"type": "string"},
+        "extern_call_instruction": {"type": "string"},
+        "stack_cleanup_unit": {"type": "integer", "minimum": 0},
+        "notes": {"type": "string"}
+      }
+    },
+    "template": {
+      "type": "object",
+      "required": ["path", "model_marker"],
+      "properties": {
+        "path": {"type": "string"},
+        "model_marker": {"type": "string", "minLength": 1}
+      }
+    },
+    "assets": {
+      "type": "object",
+      "required": ["start_obj"],
+      "properties": {
+        "start_obj": {"type": "string"},
+        "main_obj": {"type": "string"},
+        "runtime_lib": {"type": "string"},
+        "user_lib": {"type": "string"},
+        "hashes": {
+          "type": "object",
+          "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "phase_overrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "tool": {"type": "string"},
+          "args": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}
