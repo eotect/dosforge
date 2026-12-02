@@ -1,0 +1,295 @@
+"""Build orchestration (contract §10.1) — the validation chain, then
+phase execution.
+
+Order per §10.1:
+  1. load + validate crodev.toml            (schema, version)
+  2. load toolchain + model configs         (hash-verified)
+  3. check frozen [toolchain.tools] /
+     [model.assets] / [model.phases] match current configuration
+  4. validate template model_marker
+  5. validate path policy (ASCII/8.3/spaces)
+  6. validate asset existence + hashes
+  7. clear sentinels
+  8. execute phases in frozen order — assemble natively, link/run
+     inside DOSBox-X with a generated sentinel-protocol script
+  9. judge result from sentinels (§6.4) — never from DOSBox exit codes
+ 10. success: artifacts already in place; failure: raise with build.log
+
+Read-only guarantee (§15): build NEVER writes crodev.toml.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from crodev.assets import sha256_file, verify_assets, verify_config_hash
+from crodev.config import ProjectConfig, load_project, load_toolchain, load_model, merge_configs
+from crodev.dosbox import render_script, run_dosbox
+from crodev.errors import CrodevError
+from crodev.pathpolicy import check_path_policy
+from crodev.phase import render_command
+from crodev.sentinel import SentinelSet, judge_sentinels
+from crodev.template import check_model_marker
+
+import re as _re
+
+# §7.3 placeholder sources
+def _nested(data: dict, table: str, sub: str) -> dict:
+    """TOML dotted table headers ([model.phases]) parse as nested dicts."""
+    return data.get(table, {}).get(sub, {})
+
+
+def _build_mapping(cfg: ProjectConfig, model: dict) -> dict[str, str]:
+    data = cfg.data
+    assets = _nested(data, "model", "assets")
+    mapping = {
+        "entry": data["build"]["entry"],
+        "obj": data["build"]["obj"],
+        "output": data["build"]["output"],
+        "log": data["build"]["log"],
+        "start_obj": assets.get("start_obj", ""),
+        "main_obj": assets.get("main_obj", ""),
+        "runtime_lib": assets.get("runtime_lib", ""),
+        "user_lib": assets.get("user_lib", ""),
+    }
+    if "map" in data["build"]:
+        mapping["map"] = data["build"]["map"]
+    return mapping
+
+
+def _resolve(base: Path, rel: str) -> Path:
+    p = Path(rel)
+    return p if p.is_absolute() else base / p
+
+
+@dataclass
+class BuildResult:
+    success: bool
+    phases_run: list[str]
+    log_path: Path | None = None
+
+
+def run_build(root: Path | str) -> BuildResult:
+    root = Path(root)
+    cfg = load_project(root)  # steps 1 (§10.1)
+
+    kit_root = _resolve(root, cfg.data.get("kit_root", "."))
+    toolchain = load_toolchain(kit_root, cfg.toolchain_id)
+    model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
+
+    # step 2: config_hash verification against the SDK files (§4.3, §11)
+    tc_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "toolchain.toml"
+    m_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
+    verify_config_hash(tc_path, cfg.data["toolchain"]["config_hash"])
+    verify_config_hash(m_path, cfg.data["model"]["config_hash"])
+
+    # step 3: frozen expansion must match the merged configuration (§7.2).
+    # Frozen [model.phases] stores EXECUTABLE argv (tool alias expanded via
+    # [toolchain.tools], §4.2 "由 init 合并 toolchain + model 后固化"), so the
+    # merged abstract phases are expanded through tools_map before comparing.
+    frozen_phases = _nested(cfg.data, "model", "phases")
+    merge_configs(
+        toolchain, model,
+        frozen_phases=frozen_phases,
+        tools_map=_nested(cfg.data, "toolchain", "tools"),
+    )
+
+    # step 4: template marker (§9.2, §11)
+    template_rel = model["template"]["path"]
+    check_model_marker(kit_root / template_rel, model["template"]["model_marker"])
+
+    # step 5: path policy (§4.2 [path], §11)
+    path_cfg = cfg.data.get("path", {})
+    check_path_policy(
+        root,
+        require_ascii=path_cfg.get("require_ascii", True),
+        require_short=path_cfg.get("require_short", True),
+        forbid_spaces=path_cfg.get("forbid_spaces", True),
+    )
+
+    # step 6: asset existence + hashes (§11) — assets may live in kit or project
+    assets = dict(_nested(cfg.data, "model", "assets"))
+    asset_hashes = model.get("assets", {}).get("hashes", {})
+    assets["hashes"] = {
+        k: v for k, v in asset_hashes.items()
+    }
+    _verify_assets_flexible(root, kit_root, assets)
+
+    # step 7: clear sentinels (§10.1)
+    sent_cfg = cfg.data["build"]["sentinels"]
+    mapping = _build_mapping(cfg, model)
+    build_dir = _resolve(root, cfg.data["build"]["obj"]).parent
+    build_dir.mkdir(parents=True, exist_ok=True)
+    # §4.2: sentinel paths are relative to the build directory — the DOS-side
+    # script runs with build/ as its working directory
+    sentinels = SentinelSet(
+        ok=build_dir / sent_cfg["ok"],
+        err=build_dir / sent_cfg["err"],
+        exitcode=build_dir / sent_cfg["exitcode"],
+    )
+    sentinels.clear()
+    log_rel = cfg.data["build"]["log"]
+    log_path = root / log_rel
+    timeout = cfg.data["build"]["timeout_seconds"]
+    tools = _nested(cfg.data, "toolchain", "tools")
+
+    phases_run: list[str] = []
+    for phase_name, cmd_list in frozen_phases.items():  # frozen = executable argv
+        rendered = [render_command(c, mapping) for c in cmd_list]
+        phases_run.append(phase_name)
+        _run_phase(
+            root=root,
+            phase_name=phase_name,
+            rendered=rendered,
+            tools=tools,
+            build_dir=build_dir,
+            log_rel=log_rel,
+            sentinels=sentinels,
+            timeout=timeout,
+        )
+
+    # step 9: sentinel verdict (§6.4)
+    result = judge_sentinels(sentinels, log_path=log_path)
+    if not result.success:
+        assert result.error is not None
+        if result.log_content:
+            # §12: 构建失败必须打印 build.log 内容或路径
+            print("----- build.log -----", flush=True)
+            print(result.log_content, flush=True)
+            print("---------------------", flush=True)
+        raise result.error
+
+    return BuildResult(success=True, phases_run=phases_run, log_path=log_path)
+
+
+def _verify_assets_flexible(project_root: Path, kit_root: Path, assets: dict) -> None:
+    """Verify assets that may live under the kit (absolute or kit-relative)
+    or the project. Tries project-relative first, then kit-relative."""
+    hashes = assets.get("hashes", {})
+    for name, rel in assets.items():
+        if name == "hashes" or not isinstance(rel, str):
+            continue
+        candidate = Path(rel)
+        path = candidate if candidate.is_absolute() else project_root / candidate
+        if not path.is_file():
+            path = kit_root / candidate
+        if not path.is_file():
+            raise CrodevError("ASSET", 1, f"asset {name!r} missing: {rel}", file=str(path),
+                              hint="restore the file or fix [model.assets]." + name)
+        if name in hashes:
+            actual = sha256_file(path)
+            if actual != hashes[name]:
+                raise CrodevError("ASSET", 2,
+                                  f"asset {name!r} hash mismatch (expected {hashes[name]}, got {actual})",
+                                  file=str(path),
+                                  hint="refresh hashes with 'crodev upgrade-model-config'")
+
+
+def _to_dos_paths(cmdline: str) -> str:
+    """Normalize every X:/rest drive path in a command line to X:\rest.
+
+    cmd's copy and redirection reject forward slashes in drive paths, while
+    switches like /b /y carry no drive colon and are left untouched.
+    """
+    return _re.sub(
+        r"(?i)\b([a-z]):(/[^\s+&|]*)",
+        lambda m: m.group(1) + ":" + m.group(2).replace("/", "\\"),
+        cmdline,
+    )
+
+
+def _run_phase(
+    root: Path,
+    phase_name: str,
+    rendered: list[str],
+    tools: dict[str, str],
+    build_dir: Path,
+    log_rel: str,
+    sentinels: SentinelSet,
+    timeout: float,
+) -> None:
+    """Execute one phase. Native phases run via cmd; DOS phases run the
+    generated sentinel-protocol script inside the configured dosbox."""
+    if not rendered:
+        return
+
+    # A phase is DOS-side when its first token is the dosbox tool
+    dosbox = tools.get("dosbox")
+    first = rendered[0]
+    is_dos = dosbox and Path(first.split(" ", 1)[0]).name.lower() in (
+        Path(dosbox).name.lower(),
+    ) or (first == dosbox)
+
+    if is_dos:
+        # remaining tokens after the dosbox path form the inner script body;
+        # cmd/DOS requires backslash drive paths (see _to_dos_paths)
+        inner_cmds = [_to_dos_paths(t) for t in rendered[1:]]
+        # fold "-c X" pairs into plain commands for the generated script
+        cmds: list[str] = []
+        i = 0
+        while i < len(inner_cmds):
+            tok = inner_cmds[i]
+            if tok == "-c" and i + 1 < len(inner_cmds):
+                cmds.append(inner_cmds[i + 1])
+                i += 2
+            elif i == 0:
+                i += 1  # dosbox option (e.g. another flag), not a command
+            else:
+                cmds.append(tok)
+                i += 1
+        script = build_dir / f"{phase_name}.bat"
+        # Relative command paths ({obj}, {output}) are project-root relative
+        # (§4.3), but the script runs with build_dir as cwd — change into the
+        # mounted project root first, mirroring §6.3's `mount c .` + `c:`
+        # sequence. The log filename stays relative to build_dir (script's
+        # original cwd) — sentinel protocol writes it before the cd.
+        # NOTE: with the real DOSBox-X the cd target becomes "c:\"; the
+        # host-path form is what the fake dosbox (and cmd) needs here.
+        workdir = str(root)
+        dos_log = Path(log_rel).name
+        script.write_text(
+            render_script(cmds, sentinels={"ok": sentinels.ok.name, "err": sentinels.err.name,
+                                           "exitcode": sentinels.exitcode.name},
+                          log=dos_log, workdir=workdir),
+            encoding="utf-8", newline="",
+        )
+        run_dosbox(
+            dosbox_path=_resolve(root, dosbox) if not Path(dosbox).is_absolute() else Path(dosbox),
+            mounts=[("c", root)],
+            script_path=script,
+            timeout_seconds=timeout,
+        )
+        return
+
+    # native phase: run the full command argv via cmd, appending to the log.
+    # cmd also requires backslash drive paths (redirect targets especially).
+    log_path = root / log_rel
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    argv: list[str] = []
+    for token in rendered:
+        for part in _split_args(token):
+            argv.append(_to_dos_paths(part))
+    proc = subprocess.run(
+        argv,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=str(root), timeout=timeout,
+    )
+    with open(log_path, "a", encoding="utf-8", errors="replace") as f:
+        f.write(f"[{phase_name}] rc={proc.returncode}\n{proc.stdout}{proc.stderr}\n")
+    if proc.returncode != 0:
+        sentinels.write_failure(exitcode=proc.returncode)
+        raise CrodevError("BUILD", proc.returncode,
+                          f"native phase {phase_name!r} failed (rc={proc.returncode})",
+                          file=str(log_path),
+                          hint="inspect the build log printed above")
+
+
+def _split_args(cmdline: str) -> list[str]:
+    """Split a command line respecting double quotes."""
+    import shlex
+    try:
+        return shlex.split(cmdline, posix=False)
+    except ValueError:
+        return cmdline.split()

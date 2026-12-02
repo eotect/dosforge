@@ -120,12 +120,18 @@ def merge_configs(
     toolchain: dict[str, Any],
     model: dict[str, Any],
     frozen_phases: dict[str, list[str]] | None = None,
+    tools_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Merge toolchain defaults with model phase_overrides (contract §7.2).
 
     frozen_phases: the [model.phases] dict loaded from crodev.toml. When
     given, the merged phase commands are compared against it; any drift
     raises CRODEV-CFG-007 pointing at 'crodev upgrade-model-config'.
+
+    tools_map: the [toolchain.tools] name->path mapping. Frozen
+    [model.phases] stores EXECUTABLE argv (tool alias expanded, §4.2 "由
+    init 合并 toolchain + model 后固化"), so when tools_map is given the
+    merged phases are expanded through it before comparing.
     """
     phases: dict[str, Any] = {}
     for name in toolchain.get("phases", {}).get("order", []):
@@ -137,8 +143,15 @@ def merge_configs(
     effective = {**toolchain, "phases": phases}
 
     if frozen_phases is not None:
-        frozen_cmds = {k: list(v) for k, v in frozen_phases.items()}
-        merged_cmds = {k: list(v.get("args", [])) for k, v in phases.items()}
+        # frozen [model.phases] stores flat executable command arrays (§4.2);
+        # expand merged {tool, args} through tools_map to the same shape (§7.2)
+        frozen_cmds = {k: [str(x) for x in v] for k, v in frozen_phases.items()}
+        merged_cmds = {}
+        for k, v in phases.items():
+            tool = v.get("tool", "")
+            tool_path = (tools_map or {}).get(tool, tool)
+            argv = ([tool_path] if tool_path else []) + [str(x) for x in v.get("args", [])]
+            merged_cmds[k] = argv
         if frozen_cmds != merged_cmds:
             diff = [k for k in set(frozen_cmds) | set(merged_cmds)
                     if frozen_cmds.get(k) != merged_cmds.get(k)]

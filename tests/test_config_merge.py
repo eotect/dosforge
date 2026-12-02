@@ -134,12 +134,17 @@ class TestMerge:
         assert ei.value.code == "CRODEV-CFG-007"
         assert "upgrade-model-config" in str(ei.value)
 
-    def test_merge_no_drift_when_frozen_matches(self, kit_dir):
+    def test_merge_no_drift_when_frozen_matches(self, kit_dir, tmp_path):
         tc = load_toolchain(kit_dir, "mock")
         m = load_model(kit_dir, "mock", "default")
         eff = merge_configs(tc, m)
-        frozen_phases = {k: v.get("args", []) for k, v in eff["phases"].items()}
-        eff2 = merge_configs(tc, m, frozen_phases=frozen_phases)
+        # frozen stores EXECUTABLE argv (tool alias expanded via tools, §4.2)
+        tools = {"asm": "C:/tools/asm.exe", "linker": "C:/tools/link.exe"}
+        frozen_phases = {}
+        for k, v in eff["phases"].items():
+            tool = tools.get(v.get("tool", ""), v.get("tool", ""))
+            frozen_phases[k] = ([tool] if tool else []) + list(v.get("args", []))
+        eff2 = merge_configs(tc, m, frozen_phases=frozen_phases, tools_map=tools)
         assert eff2["phases"] == eff["phases"]
 
     def test_placeholders_enumerable(self, kit_dir):

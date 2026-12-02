@@ -23,8 +23,14 @@ def render_script(
     commands: list[str],
     sentinels: dict[str, str],
     log: str,
+    workdir: str | None = None,
 ) -> str:
-    """Render one DOS batch script following the §6.4 sentinel protocol."""
+    """Render one DOS batch script following the §6.4 sentinel protocol.
+
+    workdir: optional drive/path the script changes into first (e.g. "c:\"
+    after mount c .) so relative paths in commands resolve against the
+    project root, mirroring §6.3's `mount c .` + `c:` sequence.
+    """
     ok = sentinels["ok"]
     err = sentinels["err"]
     exitcode = sentinels["exitcode"]
@@ -32,6 +38,10 @@ def render_script(
     lines: list[str] = [
         "@echo off",
         "rem crodev generated script - sentinel protocol per contract 6.4",
+    ]
+    if workdir:
+        lines.append(f"{workdir}")
+    lines += [
         f"if exist {ok} del {ok}",
         f"if exist {err} del {err}",
         f"if exist {exitcode} del {exitcode}",
@@ -93,6 +103,7 @@ def run_dosbox(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8", errors="replace",  # console codepages vary; output is not the verdict
         cwd=str(script_path.parent),  # mirror DOSBox 'mount . + drive change': script dir is the CWD
     )
     try:
