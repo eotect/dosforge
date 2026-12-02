@@ -1,0 +1,121 @@
+"""crodev init (contract §10, §4.4, §5.2).
+
+Creates a user project skeleton from a kit:
+  - crodev.toml with [toolchain.tools]/[model.assets]/[model.phases]
+    frozen from the merged SDK configuration (hashes included) — the
+    §4.2 "由 init 合并 toolchain + model 后固化" expansion
+  - asm_main.asm from the model's template
+  - build/, output dir, .crodev/{backups,migrations}/
+
+Refuses to overwrite an existing project (CRODEV-CFG-011).
+"""
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from crodev.assets import sha256_file
+from crodev.config import load_toolchain, load_model, merge_configs
+from crodev.errors import CrodevError
+from crodev.writer import write_project
+
+
+def run_init(
+    project_dir: Path | str,
+    *,
+    kit_root: Path | str,
+    toolchain: str,
+    model: str,
+) -> Path:
+    project_dir = Path(project_dir)
+    kit_root = Path(kit_root)
+
+    if (project_dir / "crodev.toml").is_file():
+        raise CrodevError("CFG", 11, f"project already initialized: {project_dir}",
+                          file=str(project_dir / "crodev.toml"),
+                          hint="use 'crodev migrate-model/migrate-toolchain' to change configuration")
+
+    tc = load_toolchain(kit_root, toolchain)   # CFG-005 on unknown
+    m = load_model(kit_root, toolchain, model)  # CFG-005/006 on unknown/mismatch
+
+    # build the frozen expansion (§4.2): executable argv via tool aliases
+    effective = merge_configs(tc, m)
+    tools = dict(tc.get("tools", {}))
+    frozen_phases = {}
+    for name, phase in effective["phases"].items():
+        alias = phase.get("tool", "")
+        tool_path = tools.get(alias, alias)
+        frozen_phases[name] = ([tool_path] if tool_path else []) + list(phase.get("args", []))
+
+    # asset paths are kit-relative in the model config; freeze them resolved
+    assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
+              for k, v in m.get("assets", {}).items() if k != "hashes"}
+
+    tc_path = kit_root / "sdk" / "toolchains" / toolchain / "toolchain.toml"
+    m_path = kit_root / "sdk" / "toolchains" / toolchain / "models" / f"{model}.toml"
+
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "build").mkdir(exist_ok=True)
+
+    output = tc.get("phases", {}).get("link", {}).get("args", [])
+    data = {
+        "schema_version": "2.0",
+        "kit_root": str(kit_root.resolve().as_posix()),
+        "project": {
+            "name": project_dir.name,
+            "description": "",
+            "tool_version": "0.1.0",
+        },
+        "toolchain": {
+            "id": toolchain,
+            "config_version": tc.get("config_version", "1.0.0"),
+            "config_hash": sha256_file(tc_path),
+        },
+        "model": {
+            "id": model,
+            "config_version": m.get("config_version", "1.0.0"),
+            "config_hash": sha256_file(m_path),
+        },
+        "build": {
+            "entry": "asm_main.asm",
+            "obj": "build/asm_main.obj",
+            "output": "out/app.exe",
+            "log": "build/build.log",
+            "timeout_seconds": 60,
+            "sentinels": {"ok": "build.ok", "err": "build.err", "exitcode": "exitcode.txt"},
+        },
+        "path": {"require_ascii": True, "require_short": False, "forbid_spaces": True},
+        "toolchain": {
+            "id": toolchain,
+            "config_version": tc.get("config_version", "1.0.0"),
+            "config_hash": sha256_file(tc_path),
+            "tools": tools,
+        },
+        "model": {
+            "id": model,
+            "config_version": m.get("config_version", "1.0.0"),
+            "config_hash": sha256_file(m_path),
+            "assets": assets,
+            "phases": frozen_phases,
+        },
+        "hooks": {"pre_build": "", "post_build": ""},
+    }
+    # de-duplicate the top-level keys (dict literal above merged them already)
+
+    write_project(project_dir, data, backup=False)  # new file, nothing to back up
+
+    # copy the template as the entry asm (§5.2 skeleton)
+    template_src = kit_root / m["template"]["path"]
+    template_dst = project_dir / "asm_main.asm"
+    if template_src.is_file():
+        shutil.copy2(template_src, template_dst)
+    else:
+        template_dst.write_text(f"; {m['template']['model_marker']}\nbits 16\n", encoding="utf-8")
+
+    # output dir from the frozen link phase (heuristic: parent of {output})
+    (project_dir / "out").mkdir(exist_ok=True)
+
+    (project_dir / ".crodev" / "backups").mkdir(parents=True, exist_ok=True)
+    (project_dir / ".crodev" / "migrations").mkdir(parents=True, exist_ok=True)
+
+    return project_dir
