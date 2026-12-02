@@ -101,6 +101,35 @@ def _render_toml(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+SETTABLE_FIELDS = {
+    "build.timeout_seconds", "build.entry", "build.obj", "build.output",
+    "build.map", "build.log", "build.timeout_seconds",
+    "hooks.pre_build", "hooks.post_build",
+}
+
+
+def set_project_field(root: Path, key: str, value) -> dict:
+    """`crodev set <key> <value>`: only whitelisted fields are settable (§4.4).
+
+    Frozen fields ([toolchain].*, [model].*) must go through migrate commands.
+    """
+    if key not in SETTABLE_FIELDS:
+        raise CrodevError("CFG", 12, f"field {key!r} is not settable",
+                          file=f"crodev.toml [{key.replace('.', '].', 1) if '.' in key else key}]",
+                          hint="settable fields: " + ", ".join(sorted(SETTABLE_FIELDS)) +
+                               "; toolchain/model ids are frozen at init — use migrate commands")
+    parts = key.split(".")
+
+    def edit(data: dict) -> dict:
+        node = data
+        for p in parts[:-1]:
+            node = node[p]
+        node[parts[-1]] = value
+        return data
+
+    return apply_edit(root, edit)
+
+
 def apply_edit(root: Path, edit_fn: Callable[[dict], dict | None]) -> dict:
     """Load crodev.toml, apply edit_fn to the parsed data, write back guarded.
 
