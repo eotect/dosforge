@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["schema_version", "project", "toolchain", "model", "build"],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^2\\.\\d+"},
+    "schema_version": {"type": "string", "pattern": "^\\d+\\.\\d+$"},
     "project": {
       "type": "object",
       "required": ["name"],
