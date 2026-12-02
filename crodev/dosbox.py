@@ -109,12 +109,10 @@ def run_dosbox(
                           file=str(dosbox_path),
                           hint="verify the DOSBox-X installation is runnable on this machine") from exc
 
-    if proc.returncode != 0:
-        raise CrodevError("DOSBOX", 3,
-                          f"DOSBox-X exited with code {proc.returncode} before completing",
-                          file=str(dosbox_path),
-                          hint="launcher-level failure; the sentinel verdict is unavailable - "
-                               "check DOSBox-X configuration (mounts, -c commands)")
+    # §15: do NOT interpret the DOSBox exit code as build outcome. A nonzero
+    # exit may simply propagate the inner script's failure (which wrote
+    # build.err) — the sentinel judge owns the verdict. If no sentinels were
+    # written, §6.4 already judges that as "unfinished".
     proc.stdout = out  # type: ignore[assignment]
     proc.stderr = errout  # type: ignore[assignment]
     return proc

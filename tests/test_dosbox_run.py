@@ -91,19 +91,47 @@ class TestRunDosbox:
             )
         assert ei.value.code == "CRODEV-DOSBOX-002"
 
-    def test_dosbox_process_error_raises(self, tmp_path):
-        # fake dosbox exits nonzero before doing anything
+    def test_nonzero_dosbox_exit_returns_for_sentinel_judgment(self, tmp_path):
+        # §15: DOSBox exit code is NOT the build verdict. A fake dosbox that
+        # exits nonzero (e.g. propagating an inner failure) must still return,
+        # so the caller can judge from sentinels; with no sentinels written,
+        # §6.4 judges "unfinished".
+        from crodev.sentinel import SentinelSet, judge_sentinels
+
         bad = tmp_path / "bad_dosbox.bat"
         bad.write_text("@echo off\r\nexit /b 3\r\n", encoding="utf-8", newline="")
         (tmp_path / "x.bat").write_text("@echo off\r\n", encoding="utf-8", newline="")
-        with pytest.raises(CrodevError) as ei:
-            run_dosbox(
-                dosbox_path=bad,
-                mounts=[("c", tmp_path)],
-                script_path=tmp_path / "x.bat",
-                timeout_seconds=5,
-            )
-        assert ei.value.code == "CRODEV-DOSBOX-003"
+        result = run_dosbox(
+            dosbox_path=bad,
+            mounts=[("c", tmp_path)],
+            script_path=tmp_path / "x.bat",
+            timeout_seconds=5,
+        )
+        assert result.returncode == 3
+
+        s = SentinelSet(ok=tmp_path / "build.ok", err=tmp_path / "build.err",
+                        exitcode=tmp_path / "exitcode.txt")
+        verdict = judge_sentinels(s)
+        assert verdict.success is False and verdict.reason == "unfinished"
+
+    def test_inner_failure_propagates_through_sentinel(self, fake_dosbox, tmp_path):
+        # inner script writes build.err + exitcode 2; dosbox exits 2; the
+        # sentinel judge must report failure with exitcode 2
+        from crodev.sentinel import SentinelSet, judge_sentinels
+
+        build = tmp_path / "b"
+        build.mkdir()
+        inner = build / "fail.bat"
+        inner.write_text(
+            "@echo off\r\necho 2 > exitcode.txt\r\ntype nul > build.err\r\nexit /b 2\r\n",
+            encoding="utf-8", newline="",
+        )
+        result = run_dosbox(fake_dosbox, [("c", build)], inner, timeout_seconds=10)
+        assert result.returncode == 2  # propagated, not interpreted
+        s = SentinelSet(ok=build / "build.ok", err=build / "build.err",
+                        exitcode=build / "exitcode.txt")
+        verdict = judge_sentinels(s)
+        assert verdict.success is False and verdict.exitcode == 2
 
     @pytest.mark.skipif(sys.platform != "win32", reason="batch-file fakes require Windows")
     class _WindowsOnly:
