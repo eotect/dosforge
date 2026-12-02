@@ -12,11 +12,12 @@ problems instead of raising so users see everything wrong at once.
 """
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 from crodev.builder import run_build
-from crodev.config import load_project
+from crodev.config import load_project, load_toolchain
 from crodev.errors import CrodevError
 
 
@@ -103,6 +104,63 @@ def run_verify(root: Path | str) -> list[str]:
         problems.append(str(exc))
 
     return problems
+
+
+def list_toolchain_ids(kit_root: Path | str) -> list[str]:
+    """Discover toolchains: subdirectories of sdk/toolchains/ with a
+    toolchain.toml inside (§5.1 layout, [model_discovery] convention)."""
+    base = Path(kit_root) / "sdk" / "toolchains"
+    if not base.is_dir():
+        raise CrodevError("CFG", 5, f"toolchains directory not found: {base}",
+                          file=str(base),
+                          hint="the kit layout must contain sdk/toolchains/<id>/toolchain.toml")
+    return sorted(d.name for d in base.iterdir() if d.is_dir() and (d / "toolchain.toml").is_file())
+
+
+def list_model_ids(kit_root: Path | str, toolchain: str) -> list[str]:
+    """Discover models of one toolchain: *.toml files under its models_dir
+    (from the toolchain's [model_discovery].models_dir, §9.1)."""
+    tc = load_toolchain(kit_root, toolchain)  # CFG-005 unknown
+    models_rel = tc.get("model_discovery", {}).get("models_dir",
+                                                   f"sdk/toolchains/{toolchain}/models")
+    base = Path(kit_root) / models_rel
+    if not base.is_dir():
+        raise CrodevError("CFG", 5, f"models directory not found: {base}",
+                          file=str(base),
+                          hint="check [model_discovery].models_dir in the toolchain config")
+    return sorted(p.stem for p in base.glob("*.toml"))
+
+
+def run_list_json(
+    command: str,
+    *,
+    kit_root: Path | str,
+    toolchain: str | None = None,
+) -> str:
+    """--json output for discovery commands (§10 all-commands-scriptable, T-11).
+
+    Success: {"ok": true, "toolchains": [...]} / {"ok": true, "models": [...]}.
+    Failure: {"ok": false, "error": {code, message, hint}} — user absolute
+    paths are redacted per §13.
+    """
+    try:
+        if command == "list-toolchains":
+            payload = {"ok": True, "toolchains": list_toolchain_ids(kit_root)}
+        elif command == "list-models":
+            if not toolchain:
+                raise CrodevError("CFG", 13, "list-models requires --toolchain <id>",
+                                  file="crodev.toml",
+                                  hint="run 'crodev list-toolchains' to see available ids")
+            payload = {"ok": True, "models": list_model_ids(kit_root, toolchain)}
+        else:
+            raise CrodevError("CFG", 14, f"unknown discovery command: {command!r}",
+                              hint="use list-toolchains or list-models")
+    except CrodevError as exc:
+        payload = {
+            "ok": False,
+            "error": {"code": exc.code, "message": exc.message, "hint": exc.hint or ""},
+        }
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def run_command(root: Path | str) -> "object":
