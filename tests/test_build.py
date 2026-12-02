@@ -6,10 +6,21 @@ through the fake dosbox batch which executes the generated DOS script.
 """
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from crodev.builder import run_build
 from crodev.errors import CrodevError
+
+
+def _sha(content: bytes) -> str:
+    return "sha256:" + hashlib.sha256(content).hexdigest()
+
+
+def _write_crlf(path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="")
 
 
 def _kit_path(mock_project):
@@ -61,17 +72,14 @@ class TestBuildValidationFailures:
         from crodev.builder import run_build as rb
         # create project via init-less manual copy of fixture logic: simplest
         # is to build the mock_project fixture at a clean path then rename
-        import conftest  # reuse fixture helpers indirectly is complex; do a minimal project
-
         # minimal manual project (same content as fixture but under spaced dir)
         tc_cfg = (mock_kit / "sdk" / "toolchains" / "mock" / "toolchain.toml").read_bytes()
         m_cfg = (mock_kit / "sdk" / "toolchains" / "mock" / "models" / "default.toml").read_bytes()
-        from tests.conftest import sha, write_crlf
         proj.mkdir(parents=True)
         (proj / "build").mkdir()
         (proj / "out").mkdir()
         (proj / "asm_main.asm").write_text("asm\n", encoding="utf-8")
-        write_crlf(proj / "crodev.toml", f'''
+        _write_crlf(proj / "crodev.toml", f'''
 schema_version = "2.0"
 kit_root = "{mock_kit.as_posix()}"
 [project]
@@ -79,11 +87,11 @@ name = "spaced"
 [toolchain]
 id = "mock"
 config_version = "1.0.0"
-config_hash = "{sha(tc_cfg)}"
+config_hash = "{_sha(tc_cfg)}"
 [model]
 id = "default"
 config_version = "1.0.0"
-config_hash = "{sha(m_cfg)}"
+config_hash = "{_sha(m_cfg)}"
 [build]
 entry = "asm_main.asm"
 obj = "build/asm_main.obj"
