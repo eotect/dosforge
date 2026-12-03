@@ -31,25 +31,33 @@ class TestCompilePhaseConfig:
         tc = load_toolchain(SDK, "turbo-c")
         assert "compile" in tc["phases"]["order"]
         compile_phase = tc["phases"]["compile"]
-        # DOS-side (dosbox), and the inner command references main.c
+        # DOS-side (dosbox); stub compiled via tcc and {main_src} placeholder
         assert compile_phase["tool"] == "dosbox"
         assert compile_phase["args"], "compile phase must have a real command"
         joined = " ".join(compile_phase["args"])
-        assert "main.c" in joined, "compile phase must compile the C stub main.c"
         assert "tcc" in joined.lower(), "stub is compiled with tcc"
+        assert "{main_src}" in joined, "stub source comes from [build].main_src"
 
     def test_compile_produces_main_s_obj_consumed_by_link(self):
-        """The compile phase produces main.obj and copies it to main_s.obj
-        (the project-relative stub product); the link phase consumes it via
-        {main_obj}, which resolves from [build].main_obj (init) or assets."""
+        """The compile phase produces the stub object (via {main_obj}) and
+        the link phase consumes it. Baseline link is single-entry; the
+        multi-source joins ({+asm_objs}/{+c_objs}/{+extra_libs}) are user
+        extensions documented in the kit template comments."""
         m = load_model(SDK, "turbo-c", "small")
         tc = load_toolchain(SDK, "turbo-c")
         joined = " ".join(tc["phases"]["compile"]["args"])
-        assert "main.obj" in joined, "compile must produce main.obj"
-        assert "main_s.obj" in joined, "copy step renames it to main_s.obj"
-        # the link phase consumes {main_obj}
+        assert "{main_obj}" in joined, "copy step targets {main_obj}"
         link_args = " ".join(m["phase_overrides"]["link"]["args"])
         assert "{main_obj}" in link_args
+
+    def test_template_documents_multi_source_extension(self):
+        """The kit template teaches users HOW to extend to multi-source
+        (the template's job: help write crodev.toml)."""
+        tc_text = (SDK / "toolchains" / "turbo-c" / "toolchain.toml").read_text(
+            encoding="utf-8")
+        for marker in ("{#asm_sources}", "{+asm_objs}", "{+extra_libs}",
+                       "[sources]"):
+            assert marker in tc_text, f"template must document {marker}"
 
     def test_main_obj_is_build_product_not_kit_asset(self):
         """main_s.obj is produced each build — it must NOT be listed in

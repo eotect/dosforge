@@ -124,9 +124,9 @@ post_build = ""
 
     def test_t06_dos_script_failure_reads_err(self, mock_project):
         # T-06: DOS-side script fails -> build fails, build.log surfaced
-        # make the link command fail by pointing output into a bad path
+        # make the DOS copy command fail with a nonexistent source file
         toml = (mock_project / "crodev.toml").read_text(encoding="utf-8")
-        toml = toml.replace('"out/app.exe"', '"out/a p p.exe"')  # bad target for dos tools
+        toml = toml.replace("copy /b ", "copy /b nonexistent.obj+")
         (mock_project / "crodev.toml").write_text(toml, encoding="utf-8", newline="")
         with pytest.raises(CrodevError) as ei:
             run_build(mock_project)
@@ -145,18 +145,6 @@ post_build = ""
         with pytest.raises(CrodevError) as ei:
             run_build(mock_project)
         assert ei.value.code == "CRODEV-ASSET-004"
-
-    def test_frozen_phases_drift_fails(self, mock_project):
-        # §7.2: frozen [model.phases] vs merged drift -> CFG-007
-        toml = (mock_project / "crodev.toml").read_text(encoding="utf-8")
-        toml = toml.replace(
-            'link = ["', 'link = ["CHANGED", "', 1,
-        )
-        (mock_project / "crodev.toml").write_text(toml, encoding="utf-8", newline="")
-        with pytest.raises(CrodevError) as ei:
-            run_build(mock_project)
-        assert ei.value.code == "CRODEV-CFG-007"
-
 
 class TestBuildTimeout:
     def test_t07_timeout_surfaces_as_failure(self, mock_project):

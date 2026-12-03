@@ -84,6 +84,8 @@ def _build_mapping(cfg: ProjectConfig, model: dict) -> dict[str, str]:
         mapping["map"] = data["build"]["map"]
     # user-editable [sources] lists -> derived object lists (§7.3 ext)
     obj_dir = data["build"].get("obj_dir", "build")
+    mapping["obj_dir"] = obj_dir
+    mapping["main_src"] = data["build"].get("main_src", "main.c")
     mapping.update(expand_sources(data.get("sources", {}), obj_dir=obj_dir))
     return mapping
 
@@ -109,6 +111,9 @@ def _resolve_tool_path(root: Path, sdk_dir: Path, tool_path: str) -> Path:
     return candidates[0]
 
 
+TOOL_OPTION_KEYS = {"dosbox_args"}  # [tools] options, not executables
+
+
 def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
     """§11/§12 precheck: every declared tool must exist BEFORE any phase
     runs. A missing executable otherwise surfaces as a bare OS error
@@ -118,6 +123,8 @@ def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
     for name, tool_path in tools.items():
         if not isinstance(tool_path, str) or not tool_path:
             continue
+        if name in TOOL_OPTION_KEYS:
+            continue  # option strings, not executables
         resolved = _resolve_tool_path(root, sdk_dir, tool_path)
         if not resolved.exists():
             missing.append((name, tool_path, resolved))
@@ -177,16 +184,12 @@ def run_build(root: Path | str) -> BuildResult:
     verify_config_hash(tc_path, cfg.data["toolchain"]["config_hash"])
     verify_config_hash(m_path, cfg.data["model"]["config_hash"])
 
-    # step 3: frozen expansion must match the merged configuration (§7.2).
-    # Frozen [model.phases] stores EXECUTABLE argv (tool alias expanded via
-    # [toolchain.tools], §4.2 "由 init 合并 toolchain + model 后固化"), so the
-    # merged abstract phases are expanded through tools_map before comparing.
+    # step 3: [model.phases] is the USER's build composition (crodev.toml
+    # is the per-project source of truth, §4.3) — init copies the kit's
+    # phases as a starting point; afterwards users own them and may extend
+    # (multi-source placeholders etc.). No drift enforcement on phases:
+    # tool/asset integrity is protected by config_hash + sha256 checks.
     frozen_phases = _nested(cfg.data, "model", "phases")
-    merge_configs(
-        toolchain, model,
-        frozen_phases=frozen_phases,
-        tools_map=_nested(cfg.data, "toolchain", "tools"),
-    )
 
     # step 3.5: tool availability precheck — fail EARLY with a named-file
     # error instead of a bare OS error mid-phase (user-reported issue)
@@ -237,20 +240,12 @@ def run_build(root: Path | str) -> BuildResult:
 
     phases_run: list[str] = []
     for phase_name, cmd_list in frozen_phases.items():  # frozen = executable argv
-        # {#repeat} elements fan out into multiple argv commands
-        expanded_cmd_list: list[str] = []
-        for c in cmd_list:
-            rc = render_command(c, mapping)
-            if isinstance(rc, list):
-                expanded_cmd_list.extend(rc)
-            else:
-                expanded_cmd_list.append(rc)
-        cmd_list = expanded_cmd_list
         # real DOSBox renders placeholder VALUES as DOS drive paths
         # (C: = project root, D: = sdk root); host fakes keep host paths.
-        # main_obj/obj/output/entry are project files; start/runtime libs
-        # are sdk files (absolute in the frozen mapping).
+        # Compute the render mapping BEFORE the {#repeat} fanout so
+        # placeholder substitution happens exactly once with mapped values.
         dos_mapping = mapping
+        obj_dir = cfg.data["build"].get("obj_dir", "build")
         if _phase_is_dos(cmd_list, tools) and not _dosbox_is_host_fake(root, sdk_dir, tools):
             def _p2d(v: str, *, sdk_file: bool) -> str:
                 if not v:
@@ -266,24 +261,107 @@ def run_build(root: Path | str) -> BuildResult:
                         return v
                 return ("d:" if sdk_file else "c:") + "\\" + v.replace("/", "\\")
             dos_mapping = dict(mapping)
-            for k in ("start_obj", "runtime_lib", "user_lib"):
-                if dos_mapping.get(k):
-                    dos_mapping[k] = _p2d(dos_mapping[k], sdk_file=True)
-            for k in ("obj", "output", "entry", "main_obj", "map"):
-                if dos_mapping.get(k):
-                    dos_mapping[k] = _p2d(dos_mapping[k], sdk_file=False)
-        rendered = [render_command(c, dos_mapping) for c in cmd_list]
-        # resolve the phase's executable (first token) to an absolute path:
-        # [tools] paths are sdk-root-relative (sdk/README.md); the precheck
-        # above guarantees existence, here we only translate to absolute
-        if rendered:
-            first_tok = rendered[0]
-            tok_path = Path(first_tok.split(" ", 1)[0])
+            sdk_lists = ("start_obj", "runtime_lib", "user_lib",
+                         "extra_libs")
+            def _prel(x: str, *, from_root: bool) -> str:
+                # DOS tlink chokes on long drive paths; the script's CWD is
+                # c:\<obj_dir>. from_root=True: source files at the project
+                # root -> "..\name". from_root=False: obj_dir contents ->
+                # bare names; out/ files -> "..\out\...".
+                base = root / obj_dir
+                pth = Path(x)
+                if pth.is_absolute():
+                    try:
+                        rel = pth.relative_to(base)
+                        return str(rel).replace("/", "\\")
+                    except ValueError:
+                        pass
+                    try:
+                        rel = pth.relative_to(root)
+                        return "..\\" + str(rel).replace("/", "\\")
+                    except ValueError:
+                        return x
+                if from_root:
+                    return "..\\" + x.replace("/", "\\")
+                # project-relative value: bare filename (no separator) ->
+                # obj_dir content (build product) -> keep bare. First
+                # component == obj_dir -> strip it. Anything else (out/...)
+                # is project-root-relative -> "..\" prefix.
+                norm = x.replace("/", "\\")
+                if "\\" not in norm:
+                    return norm
+                first = norm.split("\\", 1)[0]
+                if first.lower() == obj_dir.lower():
+                    return norm.split("\\", 1)[1]
+                return "..\\" + norm
+
+            SRC_KEYS = {"asm_sources", "c_sources", "main_src", "entry"}
+            OBJ_KEYS = {"asm_objs", "c_objs", "obj", "main_obj"}
+            for k, v in list(dos_mapping.items()):
+                if not v:
+                    continue
+                if k in sdk_lists:
+                    dos_mapping[k] = (_p2d(v, sdk_file=True)
+                                      if isinstance(v, str) else
+                                      [_p2d(x, sdk_file=True) for x in v])
+                elif k in SRC_KEYS:
+                    dos_mapping[k] = (_prel(v, from_root=True)
+                                      if isinstance(v, str) else
+                                      [_prel(x, from_root=True) for x in v])
+                elif k in OBJ_KEYS or k in ("output", "map"):
+                    dos_mapping[k] = (_prel(v, from_root=False)
+                                      if isinstance(v, str) else
+                                      [_prel(x, from_root=False) for x in v])
+        # Phase composition (§7.3 + multi-source ext):
+        # - DOS phases: keep argv shape [dosbox, -c, cmd, ...] — the DOS
+        #   branch folds -c pairs (per-command fanout from {#repeat} works
+        #   on the -c argument strings)
+        # - native phases: argv tokens join into command lines; user
+        #   multi-command elements (full command strings starting with a
+        #   tool name) each run separately
+        if _phase_is_dos(cmd_list, tools):
+            expanded: list[str] = []
+            for raw in cmd_list:
+                rc = render_command(str(raw), dos_mapping)
+                expanded.extend(rc if isinstance(rc, list) else [rc])
+            rendered = expanded
+        else:
+            tool_names = set()
+            for tp in tools.values():
+                if isinstance(tp, str) and tp:
+                    tool_names.add(Path(tp.split(" ", 1)[0]).name.lower())
+            groups: list[str] = []
+            current: list[str] = []
+            for raw in cmd_list:
+                rc = render_command(str(raw), dos_mapping)
+                pieces = rc if isinstance(rc, list) else [rc]
+                first_tok = str(raw).split(" ", 1)[0]
+                rendered_first = Path(first_tok).name.lower()
+                is_command_line = (" " in str(raw).strip()
+                                   and rendered_first in tool_names)
+                if is_command_line:
+                    if current:
+                        groups.append(" ".join(current))
+                        current = []
+                    groups.extend(pieces)
+                else:
+                    current.extend(pieces)
+            if current:
+                groups.append(" ".join(current))
+            rendered = groups
+        # resolve EVERY command's executable to an absolute path ([tools]
+        # paths are sdk-root-relative; the precheck guarantees existence)
+        resolved_elements: list[str] = []
+        for element in rendered:
+            exe = element.split(" ", 1)[0]
+            tok_path = Path(exe)
             if not tok_path.is_absolute():
-                resolved = _resolve_tool_path(root, sdk_dir, first_tok)
-                if resolved.is_file():
-                    rest = first_tok[len(first_tok.split(" ", 1)[0]):]
-                    rendered[0] = str(resolved) + rest
+                rp = _resolve_tool_path(root, sdk_dir, exe)
+                if rp.is_file():
+                    rest = element[len(exe):]
+                    element = str(rp) + rest
+            resolved_elements.append(element)
+        rendered = resolved_elements
         phases_run.append(phase_name)
         _run_phase(
             root=root,
@@ -415,7 +493,8 @@ def _run_phase(
         script.write_text(
             render_script(cmds, sentinels={"ok": sentinels.ok.name, "err": sentinels.err.name,
                                            "exitcode": sentinels.exitcode.name},
-                          log=dos_log, workdir=workdir),
+                          log=dos_log, workdir=workdir,
+                          use_rsp=not is_host_fake),
             encoding="utf-8", newline="",
         )
         mounts = [("c", root)]
@@ -427,40 +506,56 @@ def _run_phase(
         if not is_host_fake:
             rel = script.relative_to(root)
             dos_script = "c:" + "\\" + str(rel).replace("/", "\\")
+        # tool-level DOSBox options (e.g. a -conf pointing at the user's
+        # dosbox-x config — without it dosbox-x may prompt for a workdir)
+        extra_args = _split_args(tools.get("dosbox_args", "")) \
+            if tools.get("dosbox_args") else None
         run_dosbox(
             dosbox_path=dosbox_abs,
             mounts=mounts,
             script_path=script,
             timeout_seconds=timeout,
             dos_script_path=dos_script,
+            extra_args=extra_args,
         )
         return
 
-    # native phase: run the full command argv via cmd, appending to the log.
-    # cmd also requires backslash drive paths (redirect targets especially).
+    # native phase: each rendered element is one full command line (multi-
+    # command phases fan out per source list); run them in sequence.
+    # cmd requires backslash drive paths (redirect targets especially).
     log_path = root / log_rel
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    argv: list[str] = []
-    for token in rendered:
-        for part in _split_args(token):
+    for cmd_no, element in enumerate(rendered, 1):
+        argv: list[str] = []
+        for part in _split_args(element):
             argv.append(_to_dos_paths(part))
-    # user directive: every executed command goes to build.log — full
-    # command line BEFORE the run, so a failing command is always in the log
-    with open(log_path, "a", encoding="utf-8", errors="replace") as f:
-        f.write(f"[{phase_name}] cmd: {subprocess.list2cmdline(argv)}\n")
-    proc = subprocess.run(
-        argv,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=str(root), timeout=timeout,
-    )
-    with open(log_path, "a", encoding="utf-8", errors="replace") as f:
-        f.write(f"[{phase_name}] rc={proc.returncode}\n{proc.stdout}{proc.stderr}\n")
-    if proc.returncode != 0:
-        sentinels.write_failure(exitcode=proc.returncode)
-        raise CrodevError("BUILD", proc.returncode,
-                          f"native phase {phase_name!r} failed (rc={proc.returncode})",
-                          file=str(log_path),
-                          hint="inspect the build log printed above")
+        # user directive: every executed command goes to build.log BEFORE
+        # the run, so a failing command is always in the log
+        with open(log_path, "a", encoding="utf-8", errors="replace") as f:
+            f.write(f"[{phase_name}] cmd: {subprocess.list2cmdline(argv)}\n")
+        try:
+            proc = subprocess.run(
+                argv,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                cwd=str(root), timeout=timeout,
+            )
+        except FileNotFoundError as exc:
+            # §12: never leak a bare OS error — name the executable
+            raise CrodevError("BUILD", 6,
+                              f"native phase {phase_name!r}: executable not found: {argv[0]}",
+                              file=str(argv[0]),
+                              hint="check [toolchain.tools] paths (sdk-root-relative "
+                                   "per sdk/README.md) and run 'crodev upgrade-model-config' "
+                                   "after fixing") from exc
+        with open(log_path, "a", encoding="utf-8", errors="replace") as f:
+            f.write(f"[{phase_name}] rc={proc.returncode}\n{proc.stdout}{proc.stderr}\n")
+        if proc.returncode != 0:
+            sentinels.write_failure(exitcode=proc.returncode)
+            raise CrodevError("BUILD", proc.returncode,
+                              f"native phase {phase_name!r} command {cmd_no} failed "
+                              f"(rc={proc.returncode})",
+                              file=str(log_path),
+                              hint="inspect the build log printed above")
 
 
 def _split_args(cmdline: str) -> list[str]:

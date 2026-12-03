@@ -117,6 +117,19 @@ def run_init(
 
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
 
+    # template guidance: [sources] is the user's growth surface (§7.3 ext)
+    toml_path = project_dir / "crodev.toml"
+    toml_text = toml_path.read_text(encoding="utf-8")
+    banner = (
+        "# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开\n"
+        "#   {#asm_sources} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名\n"
+        "#   {asm_sources}/{c_objs} 空格连接；{+name} '+' 连接（tlink 目标列表）\n"
+        "#   例：[sources] asm_sources = [\"a.asm\", \"b.asm\"] 后在 [model.phases]\n"
+        "#   的 assemble 改用 {#asm_sources}，link 里插入 {+asm_objs}\n"
+    )
+    toml_text = toml_text.replace("[sources]", banner + "\n[sources]", 1)
+    toml_path.write_text(toml_text, encoding="utf-8", newline="\n")
+
     # copy the template as the entry asm (§5.2 skeleton); sdk-root-relative
     template_src = resolve_sdk_dir(kit_root) / m["template"]["path"]
     template_dst = project_dir / "asm_main.asm"

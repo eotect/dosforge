@@ -74,7 +74,8 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
             out.append(sub)
         return out
 
-    # {+name}: '+'-joined
+    # {+name}: '+'-joined; empty lists vanish together with their joining
+    # '+' (post-collapse), so "a+{+empty}+b" renders "a+b" not "a++b"
     def plus_join(mm):
         val = mapping.get(mm.group(1), [])
         if isinstance(val, list):
@@ -82,6 +83,9 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
         return str(val)
 
     cmd = JOIN_RE.sub(plus_join, cmd)
+    while "++" in cmd:
+        cmd = cmd.replace("++", "+")
+    cmd = cmd.replace("+,", ",").replace(",+", ",")
 
     # {name}: scalar or space-joined list
     def space_join(mm):

@@ -24,13 +24,34 @@ def render_script(
     sentinels: dict[str, str],
     log: str,
     workdir: str | None = None,
+    use_rsp: bool = True,
 ) -> str:
     """Render one DOS batch script following the §6.4 sentinel protocol.
 
     workdir: optional drive/path the script changes into first (e.g. "c:\"
     after mount c .) so relative paths in commands resolve against the
     project root, mirroring §6.3's `mount c .` + `c:` sequence.
+
+    use_rsp: real DOSBox (True) — long commands (>120 chars, blowing the
+    127-char DOS limit) become response-file form ("tool @n.rsp", standard
+    TLINK/LINK practice). Host fakes (False) keep commands verbatim.
     """
+    return _render_with_rsp(commands, sentinels, log, workdir,
+                            use_rsp=use_rsp)
+
+
+def _render_with_rsp(
+    commands: list[str],
+    sentinels: dict[str, str],
+    log: str,
+    workdir: str | None,
+    use_rsp: bool = True,
+) -> str:
+    """Render with response-file support: long DOS commands (tlink obj
+    lists blow the 127-char DOS limit) become rsp writes + a short
+    "exe @rsp" line. use_rsp=False (host fakes) keeps commands verbatim.
+    Rsp-writing lines are RAW (no log redirection — the second redirect
+    would steal the echo's output)."""
     ok = sentinels["ok"]
     err = sentinels["err"]
     exitcode = sentinels["exitcode"]
@@ -45,18 +66,38 @@ def render_script(
         f"if exist {ok} del {ok}",
         f"if exist {err} del {err}",
         f"if exist {exitcode} del {exitcode}",
-        # NOTE: the log is truncated once per build by the Windows side
-        # (builder) BEFORE any phase header is written — the script only
-        # appends, so command headers survive in build.log.
     ]
 
+    rsp_no = 0
     for cmd in commands:
-        # user directive: echo the executed command into the log first, then
-        # run it — build.log becomes a replayable record of the DOS side.
-        # NOTE: DOS command.com has no stderr redirect; "2>&1" would be
-        # parsed as file arguments, so only stdout is appended.
-        lines.append(f"echo [dos] cmd: {cmd} >> {log}")
-        lines.append(f"{cmd} >> {log}")
+        if not use_rsp or len(cmd) <= 120:
+            lines.append(f"echo [dos] cmd: {cmd} >> {log}")
+            lines.append(f"{cmd} >> {log}")
+            lines.append("if errorlevel 1 goto failure")
+            continue
+        exe, _, rest = cmd.partition(" ")
+        rsp_no += 1
+        rsp_name = f"crodev_{rsp_no}.rsp"
+        # TLINK convention: the obj list (everything before the first
+        # comma) goes in the response file; exe/map/libs stay inline —
+        # the DOS command line stays short because @rsp expands inside
+        # TLINK itself.
+        objlist, sep, inline = rest.partition(",")
+        lines.append(f"type nul > {rsp_name}")
+        chunk = ""
+        for tok in objlist.split(" "):
+            if len(chunk) + len(tok) + 1 > 100:
+                lines.append(f"echo {chunk}>>{rsp_name}")
+                chunk = tok
+            else:
+                chunk = f"{chunk} {tok}".strip()
+        if chunk:
+            lines.append(f"echo {chunk}>>{rsp_name}")
+        inline_cmd = f"{exe} @{rsp_name}"
+        if sep:
+            inline_cmd += "," + inline
+        lines.append(f"echo [dos] cmd: {inline_cmd} >> {log}")
+        lines.append(f"{inline_cmd} >> {log}")
         lines.append("if errorlevel 1 goto failure")
 
     lines += [
@@ -76,14 +117,19 @@ def build_dosbox_command(
     mounts: list[tuple[str, Path]],
     script_path: Path,
     dos_script_path: str | None = None,
+    extra_args: list[str] | None = None,
 ) -> list[str]:
     """Assemble the DOSBox-X argv per §6.3: -c injected mount + script + exit.
 
     dos_script_path: the script's path AS SEEN INSIDE DOSBox (e.g.
     "c:\\build\\compile.bat") — a host path in -c is not visible to the
     emulated command.com, which only sees mounted drives.
+    extra_args: tool-level DOSBox options from [toolchain.tools].dosbox_args
+    (e.g. ["-conf", "F:\\vms\\dosbox-x\\dosbox-x.conf"]) — inserted before
+    the -c sequence.
     """
     argv = [str(dosbox_path)]
+    argv += list(extra_args or [])
     for drive, host_path in mounts:
         argv += ["-c", f"mount {drive} {host_path}"]
     if dos_script_path:
@@ -103,6 +149,7 @@ def run_dosbox(
     script_path: Path | str,
     timeout_seconds: float,
     dos_script_path: str | None = None,
+    extra_args: list[str] | None = None,
 ) -> subprocess.CompletedProcess:
     """Run one DOS-side script inside DOSBox-X with timeout enforcement (§6.3).
 
@@ -121,7 +168,8 @@ def run_dosbox(
                           hint="this is a crodev bug: the build step should have generated the script")
 
     argv = build_dosbox_command(dosbox_path, mounts, script_path,
-                                dos_script_path=dos_script_path)
+                                dos_script_path=dos_script_path,
+                                extra_args=extra_args)
     proc = subprocess.Popen(
         argv,
         stdout=subprocess.PIPE,

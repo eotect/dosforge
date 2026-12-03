@@ -1,0 +1,59 @@
+schema_version = "2.0"
+kit_root = "F:/files/workspace/projects/crodev/sdk"
+
+[project]
+name = "nasmtc2"
+description = ""
+tool_version = "0.1.0"
+
+[toolchain]
+id = "turbo-c"
+config_version = "1.0.0"
+config_hash = "sha256:10a592213c331a12d86ffb9a5383897d08c9d8f45218d438bd3ee3c10d9c4b90"
+
+[toolchain.tools]
+nasm = "tools/nasm/nasm.exe"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+dosbox_args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf"
+
+[model]
+id = "small"
+config_version = "1.0.0"
+config_hash = "sha256:44c48a77e5975ddcea1c5b80a20c9353d10d91279f81c49c67a991bfd575a459"
+
+[model.assets]
+start_obj = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/c0s.obj"
+runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/cs.lib"
+
+[model.phases]
+assemble = ["tools/nasm/nasm.exe -f obj {entry} -o {obj}", "tools/nasm/nasm.exe -f obj {#asm_sources} -o {obj_dir}/{item_stem}.obj"]
+compile = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} {c_sources}", "-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}", "-c", "copy /y {main_obj} {main_obj} >nul"]
+link = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj}+{+asm_objs}+{+c_objs},{output},{map}, {runtime_lib}"]
+
+[build]
+entry = "asm_main.asm"
+main_src = "f1.c"
+main_obj = "f1.obj"
+obj = "build/asm_main.obj"
+output = "out/app.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[path]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[hooks]
+pre_build = ""
+post_build = ""
+
+[sources]
+asm_sources = ["liba.asm", "libb.asm", "libc.asm"]
+c_sources = ["f2.c"]
+extra_libs = []

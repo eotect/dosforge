@@ -61,7 +61,8 @@ def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
         d["toolchain"]["tools"] = tools
         d["toolchain"]["config_hash"] = sha256_file(tc_path)
         d["model"]["assets"] = assets
-        d["model"]["phases"] = frozen
+        # [model.phases] is USER-OWNED build composition (§4.3): init seeds
+        # it from the kit; upgrade never overwrites user phase edits
         d["model"]["config_hash"] = sha256_file(m_path)
         return d
 
