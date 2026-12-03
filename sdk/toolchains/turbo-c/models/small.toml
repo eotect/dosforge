@@ -1,0 +1,37 @@
+# Turbo C small memory model (contract §9.2).
+# ABI notes: near code + near data; DS already points at DGROUP when
+# asm_main runs (set by the c0s startup code) — asm must not touch DS/SS.
+# cdecl: the CALLER cleans the stack (add sp, 2*near-args).
+id = "small"
+display_name = "Turbo C Small"
+config_version = "1.0.0"
+toolchain = "turbo-c"
+
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 2
+notes = "近代码近数据；DS 已由 c0s 指向 DGROUP，勿改 DS/SS；cdecl 调用方清栈"
+
+[template]
+path = "turbo-c/small/template/asm_main.asm"
+model_marker = "MODEL: SMALL"
+
+[assets]
+# Binary libs are USER-SUPPLIED (contract §1.2): copy from your Turbo C
+# distribution into turbo-c/small/lib/ and add a hashes table (see
+# turbo-c/small/lib/README.txt). Paths are relative to this sdk/ root.
+start_obj   = "turbo-c/small/lib/c0s.obj"
+main_obj    = "turbo-c/small/lib/main_s.obj"
+runtime_lib = "turbo-c/small/lib/cs.lib"
+# hashes: NOT shipped — they depend on YOUR Turbo C distribution's exact
+# bytes. After copying the real files, generate and add:
+#   hashes = { start_obj = "sha256:...", main_obj = "sha256:...", runtime_lib = "sha256:..." }
+# via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\turbo-c\small\lib\c0s.obj'))"
+# Builds without a hashes table check existence only; with hashes, any
+# swapped/tampered lib fails the build.
+
+[phase_overrides.link]
+tool = "dosbox"
+args = ["-c", "tlink {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]

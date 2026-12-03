@@ -7,7 +7,13 @@
 
 ---
 
-## 0. 前置条件（用户自备，契约 §1.2）
+## 0. SDK 的默认位置
+
+crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
+
+仓库自带的 sdk/ 已含三套 toolchain 定义（turbo-c: small/large、openwatcom: small/flat、masm: small）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
+
+## 0.1 前置条件（用户自备，契约 §1.2）
 
 | 工具 | 用途 | 是否需要 DOS 环境 |
 |------|------|------------------|
@@ -174,10 +180,10 @@ model.toml 的 `[assets]` 表约定每个资产对应一个 sha256 哈希（§9.
 ```bash
 cd D:\dev                       # 路径要求：ASCII、无空格（§4.2 [path] 策略，违者 PATH-001）
 
-<venv-python> crodev.py list-toolchains --kit-root D:\dev\crodev-kit
-<venv-python> crodev.py list-models --toolchain turbo-c --kit-root D:\dev\crodev-kit
+<venv-python> crodev.py list-toolchains                       # 默认 <crodev.py 目录>/sdk
+<venv-python> crodev.py list-models --toolchain turbo-c
 
-<venv-python> crodev.py init hello --toolchain turbo-c --model small --kit-root D:\dev\crodev-kit
+<venv-python> crodev.py init hello --toolchain turbo-c --model small   # SDK 用默认位置
 cd hello
 ```
 
@@ -268,7 +274,7 @@ msg db "Hello, World!", 13, 10, "$"     ; 若换 int 21h/09h 则用 '$' 结尾�
 - 换内存模型（small→large）：
 
   ```bash
-  <venv-python> crodev.py migrate-model --to large --kit-root D:\dev\crodev-kit
+  <venv-python> crodev.py migrate-model --to large          # kit_root 从项目快照取
   ```
 
   它会：备份→生成 **ABI 差异清单**（ret→retf、指针 16→32、栈清理单位变化）→用 large 模板覆盖 asm_main.asm（你的旧代码存为 **asm_main.asm.old**）→更新 crodev.toml→写迁移记录到 .crodev/migrations/。**汇编源码不会被自动转换**（§15 诚实迁移）：large 下字符串是远指针，`mov ax, msg` 要改成加载段:偏移、`push` 两次、printf 调用变 `call far _printf`、返回改 `retf`——清单会提醒这些点，移植靠你，冒烟 build 通过才算完成。

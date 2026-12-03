@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 
 from crodev.builder import run_build
-from crodev.config import load_project, load_toolchain
+from crodev.config import default_kit_root, load_project, load_toolchain
 from crodev.errors import CrodevError
 
 
@@ -58,7 +58,7 @@ def run_verify(root: Path | str) -> list[str]:
     except CrodevError as exc:
         return [str(exc)]
 
-    kit_root = (root / cfg.data.get("kit_root", ".")).resolve()
+    kit_root = (root / str(cfg.data.get("kit_root") or default_kit_root())).resolve()
 
     # reuse the builder's early chain by re-importing its internals lightly:
     # full re-implementation here would drift, so run the same steps and
@@ -75,8 +75,10 @@ def run_verify(root: Path | str) -> list[str]:
         problems.append(str(exc))
         return problems
 
-    tc_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "toolchain.toml"
-    m_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
+    from crodev.config import resolve_sdk_dir
+    sdk_dir = resolve_sdk_dir(kit_root)
+    tc_path = sdk_dir / "toolchains" / cfg.toolchain_id / "toolchain.toml"
+    m_path = sdk_dir / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
     for label, path, expected in (
         ("toolchain", tc_path, cfg.data["toolchain"]["config_hash"]),
         ("model", m_path, cfg.data["model"]["config_hash"]),
@@ -87,7 +89,8 @@ def run_verify(root: Path | str) -> list[str]:
             problems.append(str(exc))
 
     try:
-        check_model_marker(kit_root / model["template"]["path"],
+        from crodev.config import resolve_sdk_dir as _rsd
+        check_model_marker(_rsd(kit_root) / model["template"]["path"],
                            model["template"]["model_marker"])
     except CrodevError as exc:
         problems.append(str(exc))
@@ -106,24 +109,27 @@ def run_verify(root: Path | str) -> list[str]:
     return problems
 
 
-def list_toolchain_ids(kit_root: Path | str) -> list[str]:
-    """Discover toolchains: subdirectories of sdk/toolchains/ with a
-    toolchain.toml inside (§5.1 layout, [model_discovery] convention)."""
-    base = Path(kit_root) / "sdk" / "toolchains"
+def list_toolchain_ids(kit_root: Path | str | None) -> list[str]:
+    """Discover toolchains: subdirectories of toolchains/ with a
+    toolchain.toml inside (§5.1 layout). kit_root None -> sdk default."""
+    from crodev.config import resolve_sdk_dir
+    base = resolve_sdk_dir(Path(kit_root) if kit_root else default_kit_root()) / "toolchains"
     if not base.is_dir():
         raise CrodevError("CFG", 5, f"toolchains directory not found: {base}",
                           file=str(base),
-                          hint="the kit layout must contain sdk/toolchains/<id>/toolchain.toml")
+                          hint="the SDK layout must contain toolchains/<id>/toolchain.toml")
     return sorted(d.name for d in base.iterdir() if d.is_dir() and (d / "toolchain.toml").is_file())
 
 
-def list_model_ids(kit_root: Path | str, toolchain: str) -> list[str]:
+def list_model_ids(kit_root: Path | str | None, toolchain: str) -> list[str]:
     """Discover models of one toolchain: *.toml files under its models_dir
     (from the toolchain's [model_discovery].models_dir, §9.1)."""
-    tc = load_toolchain(kit_root, toolchain)  # CFG-005 unknown
+    from crodev.config import resolve_sdk_dir
+    effective_root = Path(kit_root) if kit_root else default_kit_root()
+    tc = load_toolchain(effective_root, toolchain)  # CFG-005 unknown
     models_rel = tc.get("model_discovery", {}).get("models_dir",
-                                                   f"sdk/toolchains/{toolchain}/models")
-    base = Path(kit_root) / models_rel
+                                                   f"toolchains/{toolchain}/models")
+    base = resolve_sdk_dir(effective_root) / models_rel
     if not base.is_dir():
         raise CrodevError("CFG", 5, f"models directory not found: {base}",
                           file=str(base),
@@ -134,7 +140,7 @@ def list_model_ids(kit_root: Path | str, toolchain: str) -> list[str]:
 def run_list_json(
     command: str,
     *,
-    kit_root: Path | str,
+    kit_root: Path | str | None = None,
     toolchain: str | None = None,
 ) -> str:
     """--json output for discovery commands (§10 all-commands-scriptable, T-11).
@@ -181,7 +187,7 @@ def run_command(root: Path | str) -> "object":
         from crodev.phase import render_command
         from crodev.sentinel import SentinelSet, judge_sentinels
 
-        kit_root = _resolve(root, cfg.data.get("kit_root", "."))
+        kit_root = _resolve(root, cfg.data.get("kit_root") or default_kit_root())
         model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
         tools = _nested(cfg.data, "toolchain", "tools")
         mapping = _build_mapping(cfg, model)

@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 from crodev.assets import sha256_file
-from crodev.config import load_toolchain, load_model, merge_configs
+from crodev.config import default_kit_root, load_toolchain, load_model, merge_configs, resolve_sdk_dir
 from crodev.errors import CrodevError
 from crodev.writer import write_project
 
@@ -23,12 +23,13 @@ from crodev.writer import write_project
 def run_init(
     project_dir: Path | str,
     *,
-    kit_root: Path | str,
+    kit_root: Path | str | None = None,
     toolchain: str,
     model: str,
 ) -> Path:
     project_dir = Path(project_dir)
-    kit_root = Path(kit_root)
+    # §5.1 default: the sdk/ directory next to crodev.py
+    kit_root = Path(kit_root) if kit_root is not None else default_kit_root()
 
     if (project_dir / "crodev.toml").is_file():
         raise CrodevError("CFG", 11, f"project already initialized: {project_dir}",
@@ -51,8 +52,9 @@ def run_init(
     assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
               for k, v in m.get("assets", {}).items() if k != "hashes"}
 
-    tc_path = kit_root / "sdk" / "toolchains" / toolchain / "toolchain.toml"
-    m_path = kit_root / "sdk" / "toolchains" / toolchain / "models" / f"{model}.toml"
+    sdk_dir = resolve_sdk_dir(kit_root)
+    tc_path = sdk_dir / "toolchains" / toolchain / "toolchain.toml"
+    m_path = sdk_dir / "toolchains" / toolchain / "models" / f"{model}.toml"
 
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "build").mkdir(exist_ok=True)
@@ -104,8 +106,8 @@ def run_init(
 
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
 
-    # copy the template as the entry asm (§5.2 skeleton)
-    template_src = kit_root / m["template"]["path"]
+    # copy the template as the entry asm (§5.2 skeleton); sdk-root-relative
+    template_src = resolve_sdk_dir(kit_root) / m["template"]["path"]
     template_dst = project_dir / "asm_main.asm"
     if template_src.is_file():
         shutil.copy2(template_src, template_dst)

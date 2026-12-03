@@ -1,0 +1,26 @@
+# Microsoft MASM v6+ toolchain definition (contract §9.1).
+# ml.exe runs natively on Windows (16-bit OMF output); link16.exe (from the
+# same era, or the Watcom wlink) runs inside DOSBox-X for DOS targets.
+# Tool binaries are user-supplied (§1.2), paths relative to this sdk/ root.
+
+id = "masm"
+display_name = "Microsoft MASM"
+config_version = "1.0.0"
+
+[phases]
+order = ["assemble", "link"]
+
+[phases.assemble]
+tool = "ml"
+args = ["/c", "/Cp", "{entry}", "/Fo{obj}"]
+
+[phases.link]
+tool = "dosbox"
+args = []
+
+[tools]
+ml = "tools/masm/ml.exe"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+
+[model_discovery]
+models_dir = "toolchains/masm/models"

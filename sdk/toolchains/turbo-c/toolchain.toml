@@ -1,0 +1,26 @@
+# Turbo C 2.01 toolchain definition (contract §9.1).
+# Tool binaries are user-supplied (§1.2) and live under this sdk/ tree —
+# paths are relative to the sdk root (the kit_root used at init/build).
+# nasm runs natively on Windows (ADR-001); tlink runs inside DOSBox-X.
+
+id = "turbo-c"
+display_name = "Turbo C 2.01"
+config_version = "1.0.0"
+
+[phases]
+order = ["assemble", "link"]
+
+[phases.assemble]
+tool = "nasm"
+args = ["-f", "obj", "{entry}", "-o", "{obj}"]
+
+[phases.link]
+tool = "dosbox"
+args = []
+
+[tools]
+nasm = "tools/nasm/nasm.exe"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+
+[model_discovery]
+models_dir = "toolchains/turbo-c/models"

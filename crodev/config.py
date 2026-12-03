@@ -22,6 +22,37 @@ TOOLCHAIN_SCHEMA = "toolchain-1.0.json"
 MODEL_SCHEMA = "model-1.0.json"
 
 
+def program_home() -> "Path":
+    """The directory containing crodev.py — the tool's install home."""
+    return Path(__file__).resolve().parent.parent
+
+
+def default_kit_root() -> "Path":
+    """§5.1 SDK default location: <program home>/sdk.
+
+    Used whenever a project's crodev.toml has no kit_root key and no
+    explicit --kit-root is given.
+    """
+    return program_home() / "sdk"
+
+
+def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
+    """Normalize a kit root to the directory containing toolchains/.
+
+    Accepts both layouts:
+      - a kit root containing sdk/toolchains/  (contract §5.1 kit layout)
+      - the sdk/ directory itself (contains toolchains/ directly)
+    """
+    root = Path(kit_root)
+    if (root / "sdk" / "toolchains").is_dir():
+        return root / "sdk"
+    if (root / "toolchains").is_dir():
+        return root
+    # neither layout matches; return kit root as-is so loaders raise CFG-005
+    # with a path that shows what was looked for
+    return root / "sdk"
+
+
 class ProjectConfig:
     """Parsed view over one project's crodev.toml."""
 
@@ -89,7 +120,8 @@ def load_project(root: Path | str) -> ProjectConfig:
 
 def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
     """Load sdk/toolchains/<id>/toolchain.toml (contract §7.1 input 2)."""
-    path = Path(kit_root) / "sdk" / "toolchains" / toolchain_id / "toolchain.toml"
+    base = resolve_sdk_dir(Path(kit_root))
+    path = base / "toolchains" / toolchain_id / "toolchain.toml"
     if not path.is_file():
         raise _fail(5, f"toolchain not found: {toolchain_id!r}", file=str(path),
                     hint="run 'crodev list-toolchains' to see available toolchains")
@@ -103,7 +135,8 @@ def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
 
 def load_model(kit_root: Path | str, toolchain_id: str, model_id: str) -> dict[str, Any]:
     """Load sdk/toolchains/<tc>/models/<id>.toml and check its toolchain link (§9.3)."""
-    path = Path(kit_root) / "sdk" / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
+    base = resolve_sdk_dir(Path(kit_root))
+    path = base / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
     if not path.is_file():
         raise _fail(5, f"model not found: {model_id!r} (toolchain {toolchain_id!r})", file=str(path),
                     hint="run 'crodev list-models --toolchain " + toolchain_id + "' to see available models")

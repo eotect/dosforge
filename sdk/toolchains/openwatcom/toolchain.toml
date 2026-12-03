@@ -1,0 +1,26 @@
+# Open Watcom v2 toolchain definition (contract §9.1).
+# Tool binaries are user-supplied (§1.2), paths relative to this sdk/ root.
+# wasm runs natively on Windows; wlink runs inside DOSBox-X for DOS targets.
+
+id = "openwatcom"
+display_name = "Open Watcom v2"
+config_version = "1.0.0"
+
+[phases]
+order = ["assemble", "link"]
+
+[phases.assemble]
+tool = "wasm"
+args = ["-ms", "{entry}", "-fo={obj}"]
+
+[phases.link]
+tool = "dosbox"
+args = []
+
+[tools]
+wasm = "tools/openwatcom/wasm.exe"
+wlink = "tools/openwatcom/wlink.exe"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+
+[model_discovery]
+models_dir = "toolchains/openwatcom/models"

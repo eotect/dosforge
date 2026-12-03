@@ -1,0 +1,31 @@
+# MASM small memory model (contract §9.2).
+# MASM uses .MODEL directive to set memory model + automatic seg registers.
+# For C interop MASM has PROTO/INVOKE which handles the cdecl protocol.
+id = "small"
+display_name = "MASM Small (DOS)"
+config_version = "1.0.0"
+toolchain = "masm"
+
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 2
+notes = ".MODEL SMALL 自动设置段序与 assume；C 互操作建议用 PROTO/INVOKE（自动压参+清栈）"
+
+[template]
+path = "masm/small/template/asm_main.asm"
+model_marker = "MODEL: SMALL"
+
+[assets]
+# USER-SUPPLIED — if linking against TC runtime (e.g. printf), copy TC's
+# c0s.obj/cs.lib here; if pure MASM (no C lib), set both to the same dummy
+# object or drop them from the link args in [phase_overrides.link].
+start_obj   = "masm/small/lib/c0s.obj"
+main_obj    = "masm/small/lib/main_s.obj"
+runtime_lib = "masm/small/lib/cs.lib"
+# add hashes after copying real files
+
+[phase_overrides.link]
+tool = "dosbox"
+args = ["-c", "link16 {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]

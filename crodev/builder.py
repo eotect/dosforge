@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from crodev.assets import sha256_file, verify_assets, verify_config_hash
-from crodev.config import ProjectConfig, load_project, load_toolchain, load_model, merge_configs
+from crodev.config import ProjectConfig, default_kit_root, load_project, load_toolchain, load_model, merge_configs
 from crodev.dosbox import render_script, run_dosbox
 from crodev.errors import CrodevError
 from crodev.pathpolicy import check_path_policy
@@ -75,13 +75,15 @@ def run_build(root: Path | str) -> BuildResult:
     root = Path(root)
     cfg = load_project(root)  # steps 1 (§10.1)
 
-    kit_root = _resolve(root, cfg.data.get("kit_root", "."))
+    kit_root = _resolve(root, cfg.data.get("kit_root") or default_kit_root())
     toolchain = load_toolchain(kit_root, cfg.toolchain_id)
     model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
 
     # step 2: config_hash verification against the SDK files (§4.3, §11)
-    tc_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "toolchain.toml"
-    m_path = kit_root / "sdk" / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
+    from crodev.config import resolve_sdk_dir
+    sdk_dir = resolve_sdk_dir(kit_root)
+    tc_path = sdk_dir / "toolchains" / cfg.toolchain_id / "toolchain.toml"
+    m_path = sdk_dir / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
     verify_config_hash(tc_path, cfg.data["toolchain"]["config_hash"])
     verify_config_hash(m_path, cfg.data["model"]["config_hash"])
 
@@ -96,9 +98,10 @@ def run_build(root: Path | str) -> BuildResult:
         tools_map=_nested(cfg.data, "toolchain", "tools"),
     )
 
-    # step 4: template marker (§9.2, §11)
+    # step 4: template marker (§9.2, §11); template.path is sdk-root-relative
     template_rel = model["template"]["path"]
-    check_model_marker(kit_root / template_rel, model["template"]["model_marker"])
+    sdk_dir = resolve_sdk_dir(kit_root)
+    check_model_marker(sdk_dir / template_rel, model["template"]["model_marker"])
 
     # step 5: path policy (§4.2 [path], §11)
     path_cfg = cfg.data.get("path", {})

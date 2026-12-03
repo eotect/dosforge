@@ -21,7 +21,11 @@ from crodev.writer import set_project_field
 
 
 def _kit_root_from(cfg_data: dict, root: Path) -> Path:
-    return (root / cfg_data.get("kit_root", ".")).resolve()
+    explicit = cfg_data.get("kit_root")
+    if explicit:
+        return (root / str(explicit)).resolve()
+    from crodev.config import default_kit_root
+    return default_kit_root()
 
 
 def _print_error(exc: CrodevError, as_json: bool) -> None:
@@ -34,6 +38,23 @@ def _print_error(exc: CrodevError, as_json: bool) -> None:
         print(str(exc), file=sys.stderr)
 
 
+def _default_or_frozen(root: Path) -> Path:
+    """kit_root resolution for out-of-project commands (list-*): the project's
+    frozen kit_root when cwd is a project, else the sdk/ default."""
+    from crodev.config import default_kit_root
+    cfg_file = root / "crodev.toml"
+    if cfg_file.is_file():
+        import tomllib
+        try:
+            with open(cfg_file, "rb") as f:
+                data = tomllib.load(f)
+            if data.get("kit_root"):
+                return (root / str(data["kit_root"])).resolve()
+        except Exception:
+            pass
+    return default_kit_root()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="crodev", description="DOS assembly workbench")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
@@ -43,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("dir")
     p_init.add_argument("--toolchain", required=True)
     p_init.add_argument("--model", required=True)
-    p_init.add_argument("--kit-root", required=True)
+    p_init.add_argument("--kit-root", default=None,
+                        help="SDK root (default: <crodev.py directory>/sdk)")
 
     sub.add_parser("build", help="execute the build")
     sub.add_parser("run", help="build and run")
@@ -54,17 +76,21 @@ def main(argv: list[str] | None = None) -> int:
 
     p_mig = sub.add_parser("migrate-model", help="switch memory model")
     p_mig.add_argument("--to", required=True)
-    p_mig.add_argument("--kit-root", required=True)
+    p_mig.add_argument("--kit-root", default=None,
+                       help="SDK root (default: the project's kit_root, else <program home>/sdk)")
 
     p_mit = sub.add_parser("migrate-toolchain", help="switch toolchain")
     p_mit.add_argument("--to", required=True)
-    p_mit.add_argument("--kit-root", required=True)
+    p_mit.add_argument("--kit-root", default=None,
+                       help="SDK root (default: the project's kit_root, else <program home>/sdk)")
 
     p_lt = sub.add_parser("list-toolchains", help="list available toolchains")
-    p_lt.add_argument("--kit-root", required=True)
+    p_lt.add_argument("--kit-root", default=None,
+                      help="SDK root (default: <crodev.py directory>/sdk)")
     p_lm = sub.add_parser("list-models", help="list models of a toolchain")
     p_lm.add_argument("--toolchain", required=True)
-    p_lm.add_argument("--kit-root", required=True)
+    p_lm.add_argument("--kit-root", default=None,
+                      help="SDK root (default: <crodev.py directory>/sdk)")
 
     p_set = sub.add_parser("set", help="set a whitelisted config field")
     p_set.add_argument("key")
@@ -75,13 +101,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "init":
-            run_init(args.dir, kit_root=args.kit_root, toolchain=args.toolchain, model=args.model)
+            run_init(args.dir, kit_root=args.kit_root, toolchain=args.toolchain, model=args.model)  # None -> sdk default
             print(f"initialized project in {args.dir}")
             return 0
 
         if args.command in ("list-toolchains", "list-models"):
             from crodev.cli import run_list_json
-            print(run_list_json(args.command, kit_root=args.kit_root,
+            kit = args.kit_root or _default_or_frozen(root)
+            print(run_list_json(args.command, kit_root=kit,
                                 toolchain=getattr(args, "toolchain", None)))
             return 0
 
@@ -116,12 +143,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "migrate-model":
-            checklist = migrate_model(root, kit_root=args.kit_root, to_model=args.to)
+            kit = args.kit_root or _kit_root_from(cfg_data, root)
+            checklist = migrate_model(root, kit_root=kit, to_model=args.to)
             print(checklist)
             return 0
 
         if args.command == "migrate-toolchain":
-            checklist = migrate_toolchain(root, kit_root=args.kit_root, to_toolchain=args.to)
+            kit = args.kit_root or _kit_root_from(cfg_data, root)
+            checklist = migrate_toolchain(root, kit_root=kit, to_toolchain=args.to)
             print(checklist)
             return 0
 

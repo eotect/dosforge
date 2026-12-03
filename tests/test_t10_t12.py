@@ -68,7 +68,7 @@ class TestT10NewToolchainViaConfigOnly:
             dosbox = "{dos}"
 
             [model_discovery]
-            models_dir = "sdk/toolchains/fakec/models"
+            models_dir = "toolchains/fakec/models"
         """))
         # its model
         _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "models" / "medium.toml", textwrap.dedent(f"""\
@@ -82,7 +82,7 @@ class TestT10NewToolchainViaConfigOnly:
             return_instruction = "ret"
 
             [template]
-            path = "sdk/fakec/medium/template/asm_main.asm"
+            path = "fakec/medium/template/asm_main.asm"
             model_marker = "MODEL: MEDIUM"
 
             [assets]

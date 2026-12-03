@@ -1,0 +1,32 @@
+# Open Watcom small memory model (contract §9.2).
+# Watcom register-based calling convention differs from cdecl — the notes
+# field documents what asm must assume. For C-library interop (printf),
+# Watcom supports cdecl via auxiliary pragma in C, or use wlink's C ABI
+# startup objects (c*dxs.obj for DOS small).
+id = "small"
+display_name = "Open Watcom Small (DOS)"
+config_version = "1.0.0"
+toolchain = "openwatcom"
+
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 2
+notes = "Watcom 默认寄存器传参约定（ax/dx/bx/cx），与 cdecl 不同；调 C 库时用 C 启动桩 c0s/在 C 侧声明 cdecl auxiliary"
+
+[template]
+path = "openwatcom/small/template/asm_main.asm"
+model_marker = "MODEL: SMALL"
+
+[assets]
+# USER-SUPPLIED — from your Open Watcom v2 distribution (watcom/lib386 or
+# watcom/lib16 depending on target; DOS 16-bit: lib16):
+start_obj   = "openwatcom/small/lib/c0s.obj"
+main_obj    = "openwatcom/small/lib/main_s.obj"
+runtime_lib = "openwatcom/small/lib/cs.lib"
+# add hashes after copying real files
+
+[phase_overrides.link]
+tool = "dosbox"
+args = ["-c", "wlink system dos file {start_obj},{main_obj},{obj} name {output} library {runtime_lib}"]

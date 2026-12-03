@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from crodev.assets import sha256_file
-from crodev.config import load_model, load_toolchain, merge_configs
+from crodev.config import load_model, load_toolchain, merge_configs, resolve_sdk_dir
 from crodev.errors import CrodevError
 from crodev.writer import backup_project, write_project
 
@@ -53,8 +53,9 @@ def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
     m = load_model(kit_root, toolchain_id, model_id)
 
     tools, assets, frozen = _freeze_expansion(kit_root, tc, m)
-    tc_path = kit_root / "sdk" / "toolchains" / toolchain_id / "toolchain.toml"
-    m_path = kit_root / "sdk" / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
+    sdk_dir = resolve_sdk_dir(kit_root)
+    tc_path = sdk_dir / "toolchains" / toolchain_id / "toolchain.toml"
+    m_path = sdk_dir / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
 
     def edit(d: dict) -> dict:
         d["toolchain"]["tools"] = tools
@@ -120,13 +121,13 @@ def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> s
 
     # keep the old template as *.old (§10.2 骨架, 旧文件保留)
     template_rel = old_m["template"]["path"]
-    old_template = kit_root / template_rel
+    old_template = resolve_sdk_dir(kit_root) / template_rel
     project_template = root / "asm_main.asm"
     if project_template.is_file() and old_template.is_file():
         shutil.copy2(project_template, project_template.with_suffix(project_template.suffix + ".old"))
 
     # copy the new model's template as the working skeleton
-    new_template = kit_root / new_m["template"]["path"]
+    new_template = resolve_sdk_dir(kit_root) / new_m["template"]["path"]
     if new_template.is_file():
         shutil.copy2(new_template, project_template)
 
@@ -140,7 +141,8 @@ def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> s
     )
 
     tools, assets, frozen = _freeze_expansion(kit_root, tc, new_m)
-    m_path = kit_root / "sdk" / "toolchains" / toolchain_id / "models" / f"{to_model}.toml"
+    sdk_dir = resolve_sdk_dir(kit_root)
+    m_path = sdk_dir / "toolchains" / toolchain_id / "models" / f"{to_model}.toml"
 
     def edit(d: dict) -> dict:
         d["model"]["id"] = to_model
@@ -189,7 +191,7 @@ def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: s
     project_template = root / "asm_main.asm"
     if project_template.is_file():
         shutil.copy2(project_template, project_template.with_suffix(project_template.suffix + ".old"))
-    new_template = kit_root / new_m["template"]["path"]
+    new_template = resolve_sdk_dir(kit_root) / new_m["template"]["path"]
     if new_template.is_file():
         shutil.copy2(new_template, project_template)
 
@@ -203,8 +205,9 @@ def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: s
     )
 
     tools, assets, frozen = _freeze_expansion(kit_root, new_tc, new_m)
-    tc_path = kit_root / "sdk" / "toolchains" / to_toolchain / "toolchain.toml"
-    m_path = kit_root / "sdk" / "toolchains" / to_toolchain / "models" / f"{model_id}.toml"
+    sdk_dir = resolve_sdk_dir(kit_root)
+    tc_path = sdk_dir / "toolchains" / to_toolchain / "toolchain.toml"
+    m_path = sdk_dir / "toolchains" / to_toolchain / "models" / f"{model_id}.toml"
 
     def edit(d: dict) -> dict:
         d["toolchain"]["id"] = to_toolchain

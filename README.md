@@ -14,8 +14,8 @@ python -m venv .venv
 ## 快速开始（10 分钟验收路径）
 
 ```bash
-# 1. 用 kit 初始化项目（kit_root 在 crodev.toml 顶层记录）
-.venv\Scripts\python -c "from crodev.init import run_init; run_init('myproj', kit_root='path/to/crodev-kit', toolchain='turbo-c', model='large')"
+# 1. 用 kit 初始化项目（SDK 默认在 crodev.py 同级的 sdk/；也可 --kit-root 显式指定）
+.venv\Scripts\python crodev.py init myproj --toolchain turbo-c --model large
 
 # 2. 校验配置/资产/模板/路径（不构建）
 .venv\Scripts\python -c "from crodev.cli import run_verify; print(run_verify('myproj'))"   # [] = 健康

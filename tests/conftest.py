@@ -87,7 +87,7 @@ def mock_kit(tmp_path):
         dosbox = "{dosbox}"
 
         [model_discovery]
-        models_dir = "sdk/toolchains/mock/models"
+        models_dir = "toolchains/mock/models"
     """))
 
     write_crlf(kit / "sdk" / "toolchains" / "mock" / "models" / "default.toml", textwrap.dedent(f"""\
@@ -103,7 +103,7 @@ def mock_kit(tmp_path):
         notes = "mock model for tests"
 
         [template]
-        path = "sdk/mock/template/asm_main.asm"
+        path = "mock/template/asm_main.asm"
         model_marker = "MODEL: MOCK"
 
         [assets]

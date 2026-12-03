@@ -1,0 +1,27 @@
+# Open Watcom flat memory model (contract §9.2) — 32-bit protected mode
+# (DOS4GW/extender territory). pointers are 32-bit offsets in a flat 4G
+# segment; return via ret (near, within flat space).
+id = "flat"
+display_name = "Open Watcom Flat (DOS/4GW)"
+config_version = "1.0.0"
+toolchain = "openwatcom"
+
+[abi]
+pointer_width = 32
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 4
+notes = "flat 模式：单一 4G 段，32 位偏移；Watcom 寄存器传参约定；需要 DOS/4GW 或 pmode extender"
+
+[template]
+path = "openwatcom/flat/template/asm_main.asm"
+model_marker = "MODEL: FLAT"
+
+[assets]
+start_obj   = "openwatcom/flat/lib/c0flat.obj"
+runtime_lib = "openwatcom/flat/lib/clib.lib"
+# add hashes after copying real files
+
+[phase_overrides.link]
+tool = "dosbox"
+args = ["-c", "wlink system dos4g file {start_obj},{obj} name {output} library {runtime_lib}"]
