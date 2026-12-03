@@ -71,7 +71,11 @@ class TestBundledSdkAssets:
         tc = load_toolchain(program_home(), "turbo-c")
         assert tc["tools"]["nasm"]
         assert tc["tools"]["dosbox"]
-        assert tc["phases"]["order"] == ["assemble", "link"]
+        # assemble and link must be present and in relative order; extra
+        # user-defined phases (e.g. compile) are allowed per §9.1
+        order = tc["phases"]["order"]
+        assert "assemble" in order and "link" in order
+        assert order.index("assemble") < order.index("link")
 
     def test_small_model_config_loads(self):
         m = load_model(program_home(), "turbo-c", "small")

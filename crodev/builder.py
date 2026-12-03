@@ -179,6 +179,10 @@ def run_build(root: Path | str) -> BuildResult:
     sentinels.clear()
     log_rel = cfg.data["build"]["log"]
     log_path = root / log_rel
+    # truncate the log ONCE per build, before any phase header — the DOS
+    # script appends (never truncates), so all command lines accumulate
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text("", encoding="utf-8", errors="replace")
     timeout = cfg.data["build"]["timeout_seconds"]
     tools = _nested(cfg.data, "toolchain", "tools")
 
@@ -300,6 +304,11 @@ def _run_phase(
                 cmds.append(tok)
                 i += 1
         script = build_dir / f"{phase_name}.bat"
+        # user directive: log the command line (Python-side header uses the
+        # resolved absolute argv; the script itself echoes its inner commands
+        # into the log right after the sentinel reset)
+        with open(root / log_rel, "a", encoding="utf-8", errors="replace") as f:
+            f.write(f"[{phase_name}] cmd: {subprocess.list2cmdline(rendered)}\n")
         # Relative command paths ({obj}, {output}) are project-root relative
         # (§4.3), but the script runs with build_dir as cwd — change into the
         # mounted project root first, mirroring §6.3's `mount c .` + `c:`
@@ -338,6 +347,10 @@ def _run_phase(
     for token in rendered:
         for part in _split_args(token):
             argv.append(_to_dos_paths(part))
+    # user directive: every executed command goes to build.log — full
+    # command line BEFORE the run, so a failing command is always in the log
+    with open(log_path, "a", encoding="utf-8", errors="replace") as f:
+        f.write(f"[{phase_name}] cmd: {subprocess.list2cmdline(argv)}\n")
     proc = subprocess.run(
         argv,
         capture_output=True, text=True, encoding="utf-8", errors="replace",

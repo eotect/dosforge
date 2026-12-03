@@ -45,11 +45,15 @@ def render_script(
         f"if exist {ok} del {ok}",
         f"if exist {err} del {err}",
         f"if exist {exitcode} del {exitcode}",
-        "rem truncate log for this run",
-        f"type nul > {log}",
+        # NOTE: the log is truncated once per build by the Windows side
+        # (builder) BEFORE any phase header is written — the script only
+        # appends, so command headers survive in build.log.
     ]
 
     for cmd in commands:
+        # user directive: echo the executed command into the log first, then
+        # run it — build.log becomes a replayable record of the DOS side
+        lines.append(f"echo [dos] cmd: {cmd} >> {log}")
         lines.append(f"{cmd} >> {log} 2>&1")
         lines.append("if errorlevel 1 goto failure")
 
