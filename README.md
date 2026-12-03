@@ -75,6 +75,10 @@ sdk/<new-id>/<m>/template/asm_main.asm     # 头部含 model_marker
 
 `CRODEV-<CATEGORY>-<NNN>`，类别：CFG（配置）、ASSET（资产）、PATH（路径）、BUILD（构建）、DOSBOX（执行器）、MIGRATE（迁移）。每条错误含涉及文件/字段与建议操作；构建失败会打印 build.log。
 
+## 使用指南
+
+以“NASM Hello World + Turbo C printf”为例的完整工作流（搭 kit、C 桩、三个混编坑、排错速查）：见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)。
+
 ## 开发
 
 ```bash
