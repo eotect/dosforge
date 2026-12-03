@@ -212,9 +212,10 @@ def run_command(root: Path | str) -> "object":
         timeout = cfg.data["build"]["timeout_seconds"]
 
         rendered = [render_command(c, mapping) for c in phases["run"]]
+        from crodev.config import resolve_sdk_dir as _rsd3
         _run_phase(root=root, phase_name="run", rendered=rendered, tools=tools,
                    build_dir=build_dir, log_rel=log_rel, sentinels=sentinels,
-                   timeout=timeout)
+                   timeout=timeout, sdk_dir=_rsd3(kit_root))
         verdict = judge_sentinels(sentinels, log_path=root / log_rel)
         if not verdict.success:
             assert verdict.error is not None
