@@ -8,11 +8,15 @@ display_name = "Turbo C 2.01"
 config_version = "1.0.0"
 
 [phases]
-order = ["assemble", "link"]
+order = ["assemble", "compile","link"]
 
 [phases.assemble]
 tool = "nasm"
 args = ["-f", "obj", "{entry}", "-o", "{obj}"]
+
+[phases.compile]
+tool = "dosbox"
+args = []
 
 [phases.link]
 tool = "dosbox"
