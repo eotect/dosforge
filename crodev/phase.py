@@ -1,27 +1,45 @@
-"""Phase command rendering (contract §7.3).
+"""Phase command rendering (contract §7.3 + multi-source extensions).
 
 Phase command arrays may contain {placeholder} tokens drawn from a fixed
 contract table. render_command substitutes mapping values; unknown
 placeholders render as empty strings at run time, but at config-load
 time (at_load_time=True) any placeholder missing from the mapping is a
 hard error (CRODEV-CFG-008) so broken configs never reach a build.
+
+Multi-source extensions (user scenario: N asm + M C files + K libs,
+growing over time — all config-driven via crodev.toml [sources]):
+  {name}    -> space-joined list (tcc-style multi-file commands)
+  {+name}   -> '+'-joined list (tlink object lists)
+  {#name}   -> repeat the whole argv element once per item of the list,
+               substituting {item} inside (nasm one-file-per-command)
+List values in the mapping are Python lists; scalar values behave as
+before.
 """
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from crodev.errors import CrodevError
 
 PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
+REPEAT_RE = re.compile(r"\{#([a-z_]+)\}")
+JOIN_RE = re.compile(r"\{\+([a-z_]+)\}")
 
 
 def extract_placeholders(text: str) -> set[str]:
     """Return the set of placeholder names appearing in text."""
-    return set(PLACEHOLDER_RE.findall(text))
+    names = set(PLACEHOLDER_RE.findall(text))
+    names |= set(REPEAT_RE.findall(text))
+    names |= set(JOIN_RE.findall(text))
+    return names
 
 
-def render_command(cmd: str, mapping: dict[str, str], at_load_time: bool = False) -> str:
+def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
     """Render {placeholders} in one phase command.
+
+    Returns a string normally; returns a LIST of strings when the command
+    contains a {#name} repeat placeholder (one element per list item).
 
     at_load_time=True: missing mapping keys raise CRODEV-CFG-008 (config
     validation, contract §11 占位符齐全 — load time).
@@ -35,6 +53,41 @@ def render_command(cmd: str, mapping: dict[str, str], at_load_time: bool = False
                 "CFG", 8,
                 f"placeholder(s) {missing} missing from configuration mapping",
                 file="crodev.toml [model.phases]",
-                hint="add the missing [build]/[model.assets] fields or fix the phase command",
+                hint="add the missing [build]/[model.assets]/[sources] fields "
+                     "or fix the phase command",
             )
-    return PLACEHOLDER_RE.sub(lambda m: mapping.get(m.group(1), ""), cmd)
+
+    # {#name}: repeat the element once per item, {item} substituted
+    m = REPEAT_RE.search(cmd)
+    if m:
+        name = m.group(1)
+        items = mapping.get(name, mapping.get("#" + name, []))
+        if not isinstance(items, list):
+            items = [items]
+        out = []
+        for item in items:
+            sub = REPEAT_RE.sub(str(item), cmd)
+            sub = sub.replace("{item}", str(item))
+            sub = sub.replace("{item_stem}", Path(str(item)).stem)
+            sub = PLACEHOLDER_RE.sub(
+                lambda mm: str(mapping.get(mm.group(1), "")), sub)
+            out.append(sub)
+        return out
+
+    # {+name}: '+'-joined
+    def plus_join(mm):
+        val = mapping.get(mm.group(1), [])
+        if isinstance(val, list):
+            return "+".join(str(x) for x in val)
+        return str(val)
+
+    cmd = JOIN_RE.sub(plus_join, cmd)
+
+    # {name}: scalar or space-joined list
+    def space_join(mm):
+        val = mapping.get(mm.group(1), "")
+        if isinstance(val, list):
+            return " ".join(str(x) for x in val)
+        return str(val)
+
+    return PLACEHOLDER_RE.sub(space_join, cmd)

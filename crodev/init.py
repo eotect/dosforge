@@ -109,6 +109,9 @@ def run_init(
             "phases": frozen_phases,
         },
         "hooks": {"pre_build": "", "post_build": ""},
+        # user-editable source lists (§7.3 ext): {name}/{+name}/{#name}
+        # placeholders render these; grow by appending filenames
+        "sources": {"asm_sources": [], "c_sources": [], "extra_libs": []},
     }
     # de-duplicate the top-level keys (dict literal above merged them already)
 

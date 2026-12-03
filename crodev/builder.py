@@ -41,6 +41,30 @@ def _nested(data: dict, table: str, sub: str) -> dict:
     return data.get(table, {}).get(sub, {})
 
 
+def expand_sources(sources: dict, obj_dir: str = "build") -> dict[str, list[str]]:
+    """Expand crodev.toml [sources] lists into renderable lists (user
+    scenario: N asm + M C files + K libs, growing over time).
+
+    Convention: each source <dir>/<stem>.<ext> produces a derived object at
+    <obj_dir>/<stem>.obj (asm -> asm_objs, c -> c_objs). Other lists pass
+    through unchanged. All values stay config-driven (contract §15).
+    """
+    out: dict[str, list[str]] = {}
+    for name, files in (sources or {}).items():
+        if not isinstance(files, list):
+            out[name] = files
+            continue
+        out[name] = [str(f) for f in files]
+    for list_name, objs_name in (("asm_sources", "asm_objs"),
+                                 ("c_sources", "c_objs")):
+        objs = []
+        for f in out.get(list_name, []):
+            stem = Path(f).stem
+            objs.append(f"{obj_dir}/{stem}.obj")
+        out[objs_name] = objs
+    return out
+
+
 def _build_mapping(cfg: ProjectConfig, model: dict) -> dict[str, str]:
     data = cfg.data
     assets = _nested(data, "model", "assets")
@@ -58,6 +82,9 @@ def _build_mapping(cfg: ProjectConfig, model: dict) -> dict[str, str]:
     }
     if "map" in data["build"]:
         mapping["map"] = data["build"]["map"]
+    # user-editable [sources] lists -> derived object lists (§7.3 ext)
+    obj_dir = data["build"].get("obj_dir", "build")
+    mapping.update(expand_sources(data.get("sources", {}), obj_dir=obj_dir))
     return mapping
 
 
@@ -210,6 +237,15 @@ def run_build(root: Path | str) -> BuildResult:
 
     phases_run: list[str] = []
     for phase_name, cmd_list in frozen_phases.items():  # frozen = executable argv
+        # {#repeat} elements fan out into multiple argv commands
+        expanded_cmd_list: list[str] = []
+        for c in cmd_list:
+            rc = render_command(c, mapping)
+            if isinstance(rc, list):
+                expanded_cmd_list.extend(rc)
+            else:
+                expanded_cmd_list.append(rc)
+        cmd_list = expanded_cmd_list
         # real DOSBox renders placeholder VALUES as DOS drive paths
         # (C: = project root, D: = sdk root); host fakes keep host paths.
         # main_obj/obj/output/entry are project files; start/runtime libs
