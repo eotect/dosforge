@@ -17,6 +17,7 @@ import pytest
 
 FAKE_DOSBOX = (
     "@echo off\r\n"
+    'echo %* > "%~dp0dosbox_argv.txt"\r\n'
     ":loop\r\n"
     'if "%~1"=="" goto done\r\n'
     'if "%~1"=="-c" call %~2\r\n'
