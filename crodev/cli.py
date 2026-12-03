@@ -95,6 +95,15 @@ def run_verify(root: Path | str) -> list[str]:
     except CrodevError as exc:
         problems.append(str(exc))
 
+    # tool availability: same early diagnosis as build (§11, user-reported)
+    try:
+        from crodev.builder import _check_tools_available
+        from crodev.config import resolve_sdk_dir as _rsd2
+        _check_tools_available(root, _rsd2(kit_root),
+                               cfg.data.get("toolchain", {}).get("tools", {}))
+    except CrodevError as exc:
+        problems.append(str(exc))
+
     path_cfg = cfg.data.get("path", {})
     try:
         check_path_policy(

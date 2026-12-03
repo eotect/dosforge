@@ -64,6 +64,47 @@ def _resolve(base: Path, rel: str) -> Path:
     return p if p.is_absolute() else base / p
 
 
+def _resolve_tool_path(root: Path, sdk_dir: Path, tool_path: str) -> Path:
+    """Resolve one [tools] entry. sdk/README.md: tool paths are
+    sdk-root-relative ("tools/nasm/nasm.exe"); also accepts project-root
+    relative (legacy kits) and absolute paths. Returns the FIRST existing
+    candidate, else the sdk-root candidate so error messages point at the
+    canonical location."""
+    p = Path(tool_path)
+    if p.is_absolute():
+        return p
+    candidates = [sdk_dir / p, root / p]
+    for c in candidates:
+        if c.exists():
+            return c
+    return candidates[0]
+
+
+def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
+    """§11/§12 precheck: every declared tool must exist BEFORE any phase
+    runs. A missing executable otherwise surfaces as a bare OS error
+    ("系统找不到指定的文件") that tells the user nothing (contract §12:
+    errors must name the file and suggest an action)."""
+    missing = []
+    for name, tool_path in tools.items():
+        if not isinstance(tool_path, str) or not tool_path:
+            continue
+        resolved = _resolve_tool_path(root, sdk_dir, tool_path)
+        if not resolved.exists():
+            missing.append((name, tool_path, resolved))
+    if missing:
+        lines = [f"  {n}: {tp}  (expected at {r})" for n, tp, r in missing]
+        first = missing[0][2]
+        raise CrodevError(
+            "BUILD", 5,
+            "missing tool executable(s) declared in [toolchain.tools]:\n" + "\n".join(lines),
+            file=str(first),
+            hint="copy the tool binary to the expected sdk/tools/ location "
+                 "(see sdk/README.md), or fix the path in the toolchain's "
+                 "toolchain.toml [tools] table and run 'crodev upgrade-model-config'",
+        )
+
+
 @dataclass
 class BuildResult:
     success: bool
@@ -98,9 +139,12 @@ def run_build(root: Path | str) -> BuildResult:
         tools_map=_nested(cfg.data, "toolchain", "tools"),
     )
 
+    # step 3.5: tool availability precheck — fail EARLY with a named-file
+    # error instead of a bare OS error mid-phase (user-reported issue)
+    _check_tools_available(root, sdk_dir, _nested(cfg.data, "toolchain", "tools"))
+
     # step 4: template marker (§9.2, §11); template.path is sdk-root-relative
     template_rel = model["template"]["path"]
-    sdk_dir = resolve_sdk_dir(kit_root)
     check_model_marker(sdk_dir / template_rel, model["template"]["model_marker"])
 
     # step 5: path policy (§4.2 [path], §11)
@@ -141,6 +185,17 @@ def run_build(root: Path | str) -> BuildResult:
     phases_run: list[str] = []
     for phase_name, cmd_list in frozen_phases.items():  # frozen = executable argv
         rendered = [render_command(c, mapping) for c in cmd_list]
+        # resolve the phase's executable (first token) to an absolute path:
+        # [tools] paths are sdk-root-relative (sdk/README.md); the precheck
+        # above guarantees existence, here we only translate to absolute
+        if rendered:
+            first_tok = rendered[0]
+            tok_path = Path(first_tok.split(" ", 1)[0])
+            if not tok_path.is_absolute():
+                resolved = _resolve_tool_path(root, sdk_dir, first_tok)
+                if resolved.is_file():
+                    rest = first_tok[len(first_tok.split(" ", 1)[0]):]
+                    rendered[0] = str(resolved) + rest
         phases_run.append(phase_name)
         _run_phase(
             root=root,
@@ -151,6 +206,7 @@ def run_build(root: Path | str) -> BuildResult:
             log_rel=log_rel,
             sentinels=sentinels,
             timeout=timeout,
+            sdk_dir=sdk_dir,
         )
 
     # step 9: sentinel verdict (§6.4)
@@ -212,6 +268,7 @@ def _run_phase(
     log_rel: str,
     sentinels: SentinelSet,
     timeout: float,
+    sdk_dir: Path | None = None,
 ) -> None:
     """Execute one phase. Native phases run via cmd; DOS phases run the
     generated sentinel-protocol script inside the configured dosbox."""
@@ -258,8 +315,15 @@ def _run_phase(
                           log=dos_log, workdir=workdir),
             encoding="utf-8", newline="",
         )
+        if Path(dosbox).is_absolute():
+            dosbox_abs = Path(dosbox)
+        else:
+            # prefer the sdk-root resolution (precheck already proved it
+            # exists); fall back to the legacy project-root join
+            dosbox_abs = _resolve_tool_path(root, sdk_dir, dosbox) \
+                if sdk_dir else _resolve(root, dosbox)
         run_dosbox(
-            dosbox_path=_resolve(root, dosbox) if not Path(dosbox).is_absolute() else Path(dosbox),
+            dosbox_path=dosbox_abs,
             mounts=[("c", root)],
             script_path=script,
             timeout_seconds=timeout,
