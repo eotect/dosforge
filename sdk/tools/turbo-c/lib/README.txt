@@ -17,7 +17,7 @@ main.c (the contract §8.1 fixed stub — compile once, keep in the kit):
 
 Refresh hashes after copying:
 
-    <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\turbo-c\small\lib\c0s.obj'))"
+    <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\turbo-c\lib\c0s.obj'))"
 
 ...and replace the PLACEHOLDER hash entries in small.toml [assets].hashes.
 Until real files are present, builds fail with CRODEV-ASSET-001 (missing).

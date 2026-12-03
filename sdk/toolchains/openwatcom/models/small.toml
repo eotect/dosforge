@@ -16,15 +16,15 @@ stack_cleanup_unit = 2
 notes = "Watcom 默认寄存器传参约定（ax/dx/bx/cx），与 cdecl 不同；调 C 库时用 C 启动桩 c0s/在 C 侧声明 cdecl auxiliary"
 
 [template]
-path = "openwatcom/small/template/asm_main.asm"
+path = "toolchains/openwatcom/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"
 
 [assets]
 # USER-SUPPLIED — from your Open Watcom v2 distribution (watcom/lib386 or
 # watcom/lib16 depending on target; DOS 16-bit: lib16):
-start_obj   = "openwatcom/small/lib/c0s.obj"
-main_obj    = "openwatcom/small/lib/main_s.obj"
-runtime_lib = "openwatcom/small/lib/cs.lib"
+start_obj   = "tools/openwatcom/lib/c0s.obj"
+main_obj    = "tools/openwatcom/lib/main_s.obj"
+runtime_lib = "tools/openwatcom/lib/cs.lib"
 # add hashes after copying real files
 
 [phase_overrides.link]

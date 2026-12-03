@@ -16,4 +16,4 @@ Add hashes to small.toml [assets].hashes after copying real files:
 
    hashes = { start_obj = "sha256:...", main_obj = "sha256:...", runtime_lib = "sha256:..." }
 
-via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\masm\small\lib\c0s.obj'))"
+via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\masm\lib\c0s.obj'))"

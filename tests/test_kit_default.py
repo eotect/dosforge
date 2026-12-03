@@ -81,8 +81,9 @@ class TestBundledSdkAssets:
         sdk = program_home() / "sdk"
         assert (sdk / m["template"]["path"]).is_file()
         # binary libs are USER-SUPPLIED: may be absent, but then a README
-        # must explain how to provision them (docs-as-code)
-        lib_dir = sdk / "turbo-c" / "small" / "lib"
+        # must explain how to provision them (docs-as-code); libs live under
+        # tools/<tc>/lib shared across models (user directive)
+        lib_dir = program_home() / "sdk" / "tools" / "turbo-c" / "lib"
         if not (lib_dir / "c0s.obj").is_file():
             assert (lib_dir / "README.txt").is_file(), \
                 "missing binaries must be explained by lib/README.txt"

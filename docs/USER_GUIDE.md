@@ -31,12 +31,12 @@ crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crode
 ## 1. 心智模型：三层配置与两条执行路径
 
 ```
-crodev-kit/（SDK，你搭一次）
-  sdk/toolchains/turbo-c/toolchain.toml     ← 工具路径 + 默认 phases
-  sdk/toolchains/turbo-c/models/small.toml  ← ABI + 资产 + 哈希 + 覆盖
-  sdk/turbo-c/small/lib/*                   ← c0s.obj / main_s.obj / cs.lib
-  sdk/turbo-c/small/template/asm_main.asm   ← 项目模板（含 MODEL 标记）
-  tools/nasm.exe, tools/dosbox-x/dosbox-x.exe
+crodev-kit/（SDK，你搭一次）—— sdk/ 下只有 toolchains/（定义、模板）和 tools/（自有资产）
+  sdk/toolchains/turbo-c/toolchain.toml        ← 工具路径 + 默认 phases
+  sdk/toolchains/turbo-c/models/small.toml     ← ABI + 资产路径 + 覆盖
+  sdk/toolchains/turbo-c/small/template/asm_main.asm  ← 项目模板（含 MODEL 标记）
+  sdk/tools/turbo-c/lib/*                      ← c0s.obj / main_s.obj / cs.lib（不分 model）
+  sdk/tools/nasm/nasm.exe, sdk/tools/dosbox-x/dosbox-x.exe
 
 myproj/（init 生成）
   crodev.toml       ← init 把上面两层“合并固化”进项目（含 sha256 哈希）
@@ -106,7 +106,7 @@ d:
 tc\tcc -ms -c main.c        # -ms = small 模型，-c 只编译
 ```
 
-得到 `main.obj`，改名 `main_s.obj` 放进 `sdk/turbo-c/small/lib/`。这个桩保证：printf 的运行环境（DS 指向 DGROUP、栈已建好）在你汇编代码运行前就绪。
+得到 `main.obj`，改名 `main_s.obj` 放进 `sdk/tools/turbo-c/lib/`（工具自有资产，同工具链各 model 共享）。这个桩保证：printf 的运行环境（DS 指向 DGROUP、栈已建好）在你汇编代码运行前就绪。
 
 ### 2.4 sdk/toolchains/turbo-c/models/small.toml
 
@@ -170,7 +170,7 @@ msg db 0
 model.toml 的 `[assets]` 表约定每个资产对应一个 sha256 哈希（§9.3，`hashes = { start_obj = "sha256:..." }`）。可以用 crodev 算：
 
 ```bash
-<venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\turbo-c\small\lib\c0s.obj'))"
+<venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\turbo-c\lib\c0s.obj'))"
 ```
 
 把三个哈希填进 `hashes` 表。此后每次 build 都会重新校验：文件被换/被改立即报 `CRODEV-ASSET-002`——这是契约的防篡改设计。TC 本体的 obj/lib 不要动；若真要换库，跑 `upgrade-model-config` 重算哈希（见 §6）。

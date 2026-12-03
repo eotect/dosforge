@@ -15,16 +15,17 @@ stack_cleanup_unit = 2
 notes = "近代码近数据；DS 已由 c0s 指向 DGROUP，勿改 DS/SS；cdecl 调用方清栈"
 
 [template]
-path = "turbo-c/small/template/asm_main.asm"
+path = "toolchains/turbo-c/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"
 
 [assets]
 # Binary libs are USER-SUPPLIED (contract §1.2): copy from your Turbo C
-# distribution into turbo-c/small/lib/ and add a hashes table (see
-# turbo-c/small/lib/README.txt). Paths are relative to this sdk/ root.
-start_obj   = "turbo-c/small/lib/c0s.obj"
-main_obj    = "turbo-c/small/lib/main_s.obj"
-runtime_lib = "turbo-c/small/lib/cs.lib"
+# distribution into tools/turbo-c/lib/ (shared across models, NOT per-model)
+# and add a hashes table (see tools/turbo-c/lib/README.txt).
+# Paths are relative to this sdk/ root.
+start_obj   = "tools/turbo-c/lib/c0s.obj"
+main_obj    = "tools/turbo-c/lib/main_s.obj"
+runtime_lib = "tools/turbo-c/lib/cs.lib"
 # hashes: NOT shipped — they depend on YOUR Turbo C distribution's exact
 # bytes. After copying the real files, generate and add:
 #   hashes = { start_obj = "sha256:...", main_obj = "sha256:...", runtime_lib = "sha256:..." }

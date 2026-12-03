@@ -6,11 +6,14 @@
 
 ```
 sdk/
-├── toolchains/<toolchain-id>/toolchain.toml    # 工具链定义（工具路径、phases）
-├── toolchains/<toolchain-id>/models/<m>.toml   # 内存模型定义（ABI、资产、覆盖）
-├── <toolchain-id>/<m>/template/asm_main.asm    # 项目模板（头部 model_marker）
-├── <toolchain-id>/<m>/lib/                     # 运行库资产（用户自备）
-└── tools/<tool>/                               # 工具可执行文件（用户自备）
+├── toolchains/                                  # 定义、规则、模板、配置
+│   └── <toolchain-id>/
+│       ├── toolchain.toml                       # 工具路径、phases
+│       ├── models/<m>.toml                      # 内存模型（ABI、资产路径、覆盖）
+│       └── <m>/template/asm_main.asm            # 项目模板（头部 model_marker）
+└── tools/                                       # 程序自有资产（不分 model）
+    ├── <toolchain-id>/lib/                      # 运行库（用户自备 + 哈希）
+    └── <tool>/                                  # 工具可执行文件（用户自备）
 ```
 
 ## 已包含的 toolchain / model 定义
@@ -25,20 +28,19 @@ sdk/
 
 ## 你需要放进去的东西（用户自备，§1.2）
 
-1. **工具可执行文件**（sdk/tools/ 下）：
+1. **工具可执行文件**（sdk/tools/<tool>/ 下）：
    - `tools/nasm/nasm.exe`（NASM，Windows 原生）
    - `tools/dosbox-x/dosbox-x.exe`（DOSBox-X）
    - `tools/masm/ml.exe`、`tools/openwatcom/wasm.exe`/`wlink.exe`（按需）
 
-2. **C 运行库资产**（各 toolchain 的 lib/ 下，见各 lib/README.txt）：
-   - turbo-c/small：c0s.obj、main_s.obj（tcc -ms -c 编译 §8.1 桩）、cs.lib
-   - turbo-c/large：c0l.obj、main_l.obj、cl.lib
-   - openwatcom：c0s.obj、cs.lib（wcc 编译的桩）
-   - masm：TC 库或自备纯汇编入口桩
+2. **C 运行库资产**（sdk/tools/<toolchain-id>/lib/ 下，**不分 model**，同工具链各 model 共享；见各 lib/README.txt）：
+   - tools/turbo-c/lib/：c0s.obj（small）/ c0l.obj（large）、main_s.obj 或 main_l.obj（§8.1 桩，tcc -ms/-ml -c 编译）、cs.lib 或 cl.lib
+   - tools/openwatcom/lib/：c0s.obj、cs.lib（wcc 编译的桩）
+   - tools/masm/lib/：TC 库或自备纯汇编入口桩
 
 3. **填哈希**：拷入真实库文件后生成 sha256 并加进对应 model.toml 的 `[assets].hashes`：
    ```
-   <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\turbo-c\small\lib\c0s.obj'))"
+   <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\turbo-c\lib\c0s.obj'))"
    ```
 
 ## 使用

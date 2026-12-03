@@ -14,16 +14,16 @@ stack_cleanup_unit = 2
 notes = ".MODEL SMALL 自动设置段序与 assume；C 互操作建议用 PROTO/INVOKE（自动压参+清栈）"
 
 [template]
-path = "masm/small/template/asm_main.asm"
+path = "toolchains/masm/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"
 
 [assets]
 # USER-SUPPLIED — if linking against TC runtime (e.g. printf), copy TC's
 # c0s.obj/cs.lib here; if pure MASM (no C lib), set both to the same dummy
 # object or drop them from the link args in [phase_overrides.link].
-start_obj   = "masm/small/lib/c0s.obj"
-main_obj    = "masm/small/lib/main_s.obj"
-runtime_lib = "masm/small/lib/cs.lib"
+start_obj   = "tools/masm/lib/c0s.obj"
+main_obj    = "tools/masm/lib/main_s.obj"
+runtime_lib = "tools/masm/lib/cs.lib"
 # add hashes after copying real files
 
 [phase_overrides.link]

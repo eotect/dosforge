@@ -14,12 +14,12 @@ stack_cleanup_unit = 4
 notes = "flat 模式：单一 4G 段，32 位偏移；Watcom 寄存器传参约定；需要 DOS/4GW 或 pmode extender"
 
 [template]
-path = "openwatcom/flat/template/asm_main.asm"
+path = "toolchains/openwatcom/flat/template/asm_main.asm"
 model_marker = "MODEL: FLAT"
 
 [assets]
-start_obj   = "openwatcom/flat/lib/c0flat.obj"
-runtime_lib = "openwatcom/flat/lib/clib.lib"
+start_obj   = "tools/openwatcom/lib/c0flat.obj"
+runtime_lib = "tools/openwatcom/lib/clib.lib"
 # add hashes after copying real files
 
 [phase_overrides.link]

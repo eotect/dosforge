@@ -10,7 +10,7 @@ Then add a hashes table to sdk/toolchains/openwatcom/models/small.toml:
 
   hashes = { start_obj = "sha256:...", main_obj = "sha256:...", runtime_lib = "sha256:..." }
 
-via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\openwatcom\small\lib\c0s.obj'))"
+via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\openwatcom\lib\c0s.obj'))"
 
 NOTE on the main stub: Watcom's register calling convention means the C
 stub calling asm_main must be compiled by wcc (not tcc) so the ABI matches.
