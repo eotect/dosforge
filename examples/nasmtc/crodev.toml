@@ -14,7 +14,6 @@ config_hash = "sha256:10a592213c331a12d86ffb9a5383897d08c9d8f45218d438bd3ee3c10d
 [toolchain.tools]
 nasm = "tools/nasm/nasm.exe"
 dosbox = "tools/dosbox-x/dosbox-x.exe"
-dosbox_args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf"
 
 [model]
 id = "small"
@@ -27,16 +26,15 @@ runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/cs.lib"
 
 [model.phases]
 assemble = ["tools/nasm/nasm.exe", "-f", "obj", "{entry}", "-o", "{obj}"]
-compile = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}",
-  "-c", "copy /y c:\\{obj_dir}\\main.obj c:\\main_s.obj >nul"]
-link = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+compile = ["tools/dosbox-x/dosbox-x.exe","-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} c:\\{main_src}"]
+link = ["tools/dosbox-x/dosbox-x.exe","-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
 
 [build]
 entry = "asm_main.asm"
 main_src = "main.c"
 main_obj = "main.obj"
 obj = "build/asm_main.obj"
-output = "out/app.exe"
+output = "out/hello.exe"
 log = "build/build.log"
 timeout_seconds = 60
 

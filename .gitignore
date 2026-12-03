@@ -14,3 +14,4 @@ dist/
 # OS
 Thumbs.db
 .DS_Store
+*.swp
