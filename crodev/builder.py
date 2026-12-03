@@ -331,9 +331,14 @@ def _run_phase(
             # exists); fall back to the legacy project-root join
             dosbox_abs = _resolve_tool_path(root, sdk_dir, dosbox) \
                 if sdk_dir else _resolve(root, dosbox)
+        # §6.3 mount: C: = project root; D: = sdk root (toolchain tools like
+        # TCC/TLINK live there and DOS-side commands reference them as D:\...)
+        mounts = [("c", root)]
+        if sdk_dir:
+            mounts.append(("d", sdk_dir))
         run_dosbox(
             dosbox_path=dosbox_abs,
-            mounts=[("c", root)],
+            mounts=mounts,
             script_path=script,
             timeout_seconds=timeout,
         )

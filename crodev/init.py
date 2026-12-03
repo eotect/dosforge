@@ -20,6 +20,11 @@ from crodev.errors import CrodevError
 from crodev.writer import write_project
 
 
+def _frozen_phases_text(frozen: dict) -> str:
+    """Concatenate all frozen phase tokens for a substring check."""
+    return " ".join(str(t) for cmd in frozen.values() for t in cmd)
+
+
 def run_init(
     project_dir: Path | str,
     *,
@@ -27,7 +32,7 @@ def run_init(
     toolchain: str,
     model: str,
 ) -> Path:
-    project_dir = Path(project_dir)
+    project_dir = Path(project_dir).resolve()  # "." -> cwd with its real name
     # §5.1 default: the sdk/ directory next to crodev.py
     kit_root = Path(kit_root) if kit_root is not None else default_kit_root()
 
@@ -113,6 +118,13 @@ def run_init(
         shutil.copy2(template_src, template_dst)
     else:
         template_dst.write_text(f"; {m['template']['model_marker']}\nbits 16\n", encoding="utf-8")
+
+    # copy the C-side launch stub source (§8.1) when the toolchain has a
+    # compile phase that references main.c — it is the user's editable part
+    sdk_dir = resolve_sdk_dir(kit_root)
+    stub_src = sdk_dir / "tools" / toolchain / "main.c"
+    if stub_src.is_file() and "main.c" in str(_frozen_phases_text(frozen_phases)):
+        shutil.copy2(stub_src, project_dir / "main.c")
 
     # output dir from the frozen link phase (heuristic: parent of {output})
     (project_dir / "out").mkdir(exist_ok=True)
