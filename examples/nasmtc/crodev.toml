@@ -1,0 +1,53 @@
+schema_version = "2.0"
+kit_root = "F:/files/workspace/projects/crodev/sdk"
+
+[project]
+name = "dev"
+description = ""
+tool_version = "0.1.0"
+
+[toolchain]
+id = "turbo-c"
+config_version = "1.0.0"
+config_hash = "sha256:c4a02961991e7aadbab3f824c99dc2374546a810dce77a9b3fe435cd6c5ce50b"
+
+[toolchain.tools]
+nasm = "tools/nasm/nasm.exe"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+
+[model]
+id = "small"
+config_version = "1.0.0"
+config_hash = "sha256:1877e9f915c5aaf684b1a04d8ede9df4a2569c57f4303214fc71d2a7d310973e"
+
+[model.assets]
+start_obj = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/c0s.obj"
+runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/cs.lib"
+
+[model.phases]
+assemble = ["tools/nasm/nasm.exe", "-f", "obj", "{entry}", "-o", "{obj}"]
+compile = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\ c:\\main.c", "-c", "copy /y c:\\main.obj c:\\main_s.obj >nul"]
+link = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+
+[build]
+entry = "asm_main.asm"
+main = "main.c"
+main_obj = "main.obj"
+obj = "build/asm_main.obj"
+output = "out/app.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[path]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[hooks]
+pre_build = ""
+post_build = ""

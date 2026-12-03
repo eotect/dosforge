@@ -22,8 +22,8 @@ args = ["-f", "obj", "{entry}", "-o", "{obj}"]
 # copied into the project by init.
 [phases.compile]
 tool = "dosbox"
-args = ["-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nd main.c",
-        "-c", "copy /y main.obj main_s.obj >nul"]
+args = ["-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\ c:\\main.c",
+        "-c", "copy /y c:\\main.obj c:\\main_s.obj >nul"]
 
 [phases.link]
 tool = "dosbox"

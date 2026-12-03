@@ -90,6 +90,9 @@ def run_init(
             "log": "build/build.log",
             "timeout_seconds": 60,
             "sentinels": {"ok": "build.ok", "err": "build.err", "exitcode": "exitcode.txt"},
+            # C stub product path (compile phase output, consumed by link's
+            # {main_obj}); kit assets stay in [model.assets]
+            "main_obj": "main_s.obj",
         },
         "path": {"require_ascii": True, "require_short": False, "forbid_spaces": True},
         "toolchain": {

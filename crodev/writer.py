@@ -70,7 +70,11 @@ def _render_value(v) -> str:
     if isinstance(v, (int, float)):
         return str(v)
     s = str(v)
-    return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
+    # TOML basic-string escape: backslashes and quotes must be escaped so
+    # values round-trip byte-exact. (The old backslash->slash conversion
+    # corrupted non-path strings like DOS command lines and broke the
+    # frozen-vs-merged comparison with CRODEV-CFG-007.)
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _render_table(lines: list[str], table: dict, prefix: str = "") -> None:

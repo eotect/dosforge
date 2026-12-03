@@ -20,11 +20,12 @@ model_marker = "MODEL: SMALL"
 
 [assets]
 # Binary libs are USER-SUPPLIED (contract §1.2): copy from your Turbo C
-# distribution into tools/turbo-c/lib/ (shared across models, NOT per-model)
-# and add a hashes table (see tools/turbo-c/lib/README.txt).
+# distribution into tools/turbo-c/lib/ (shared across models, NOT per-model).
 # Paths are relative to this sdk/ root.
+# NOTE: main_obj is NOT an asset — the compile phase builds main_s.obj in
+# the project (from main.c, §8.1 stub) each build; the link phase consumes
+# it via the {main_obj} placeholder (resolved from [build].main_obj).
 start_obj   = "tools/turbo-c/lib/c0s.obj"
-main_obj    = "tools/turbo-c/lib/main_s.obj"
 runtime_lib = "tools/turbo-c/lib/cs.lib"
 # hashes: NOT shipped — they depend on YOUR Turbo C distribution's exact
 # bytes. After copying the real files, generate and add:
@@ -35,4 +36,4 @@ runtime_lib = "tools/turbo-c/lib/cs.lib"
 
 [phase_overrides.link]
 tool = "dosbox"
-args = ["-c", "tlink {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+args = ["-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]

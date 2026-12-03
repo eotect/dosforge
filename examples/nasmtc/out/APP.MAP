@@ -1,0 +1,15 @@
+
+ Start  Stop   Length Name               Class
+
+ 00000H 0055DH 0055EH _TEXT              CODE
+ 00560H 00701H 001A2H _DATA              DATA
+ 00702H 00705H 00004H _EMUSEG            DATA
+ 00706H 00707H 00002H _CRTSEG            DATA
+ 00708H 00708H 00000H _CVTSEG            DATA
+ 00708H 00708H 00000H _SCNSEG            DATA
+ 00708H 0074DH 00046H _BSS               BSS
+ 0074EH 0074EH 00000H _BSSEND            STACK
+ 00750H 007CFH 00080H _STACK             STACK
+
+Program entry point at 0000:0000
+

@@ -50,7 +50,9 @@ def _build_mapping(cfg: ProjectConfig, model: dict) -> dict[str, str]:
         "output": data["build"]["output"],
         "log": data["build"]["log"],
         "start_obj": assets.get("start_obj", ""),
-        "main_obj": assets.get("main_obj", ""),
+        # main_obj: kit asset when precompiled, OR a build product of the
+        # compile phase (project-relative) — [build].main_obj overrides
+        "main_obj": data["build"].get("main_obj") or assets.get("main_obj", ""),
         "runtime_lib": assets.get("runtime_lib", ""),
         "user_lib": assets.get("user_lib", ""),
     }
@@ -103,6 +105,26 @@ def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
                  "(see sdk/README.md), or fix the path in the toolchain's "
                  "toolchain.toml [tools] table and run 'crodev upgrade-model-config'",
         )
+
+
+def _phase_is_dos(cmd_list: list, tools: dict) -> bool:
+    """True when the phase's tool alias resolves to the dosbox tool."""
+    dosbox = tools.get("dosbox")
+    if not cmd_list or not dosbox:
+        return False
+    return Path(str(cmd_list[0]).split(" ", 1)[0]).name.lower() == Path(dosbox).name.lower()
+
+
+def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
+    """A .bat dosbox is a host-side fake (mock-kit test contract): it runs
+    the generated script directly on the host, so paths stay host-style."""
+    dosbox = tools.get("dosbox")
+    if not dosbox:
+        return False
+    p = Path(dosbox)
+    if not p.is_absolute() and sdk_dir:
+        p = _resolve_tool_path(root, sdk_dir, dosbox)
+    return p.suffix.lower() == ".bat"
 
 
 @dataclass
@@ -188,7 +210,33 @@ def run_build(root: Path | str) -> BuildResult:
 
     phases_run: list[str] = []
     for phase_name, cmd_list in frozen_phases.items():  # frozen = executable argv
-        rendered = [render_command(c, mapping) for c in cmd_list]
+        # real DOSBox renders placeholder VALUES as DOS drive paths
+        # (C: = project root, D: = sdk root); host fakes keep host paths.
+        # main_obj/obj/output/entry are project files; start/runtime libs
+        # are sdk files (absolute in the frozen mapping).
+        dos_mapping = mapping
+        if _phase_is_dos(cmd_list, tools) and not _dosbox_is_host_fake(root, sdk_dir, tools):
+            def _p2d(v: str, *, sdk_file: bool) -> str:
+                if not v:
+                    return v
+                p = Path(v)
+                if p.is_absolute():
+                    base = sdk_dir if sdk_file else root
+                    drive = "d:" if sdk_file else "c:"
+                    try:
+                        rel = p.relative_to(base)
+                        return drive + "\\" + str(rel).replace("/", "\\")
+                    except ValueError:
+                        return v
+                return ("d:" if sdk_file else "c:") + "\\" + v.replace("/", "\\")
+            dos_mapping = dict(mapping)
+            for k in ("start_obj", "runtime_lib", "user_lib"):
+                if dos_mapping.get(k):
+                    dos_mapping[k] = _p2d(dos_mapping[k], sdk_file=True)
+            for k in ("obj", "output", "entry", "main_obj", "map"):
+                if dos_mapping.get(k):
+                    dos_mapping[k] = _p2d(dos_mapping[k], sdk_file=False)
+        rendered = [render_command(c, dos_mapping) for c in cmd_list]
         # resolve the phase's executable (first token) to an absolute path:
         # [tools] paths are sdk-root-relative (sdk/README.md); the precheck
         # above guarantees existence, here we only translate to absolute
@@ -287,9 +335,26 @@ def _run_phase(
     ) or (first == dosbox)
 
     if is_dos:
-        # remaining tokens after the dosbox path form the inner script body;
-        # cmd/DOS requires backslash drive paths (see _to_dos_paths)
-        inner_cmds = [_to_dos_paths(t) for t in rendered[1:]]
+        # resolve the dosbox executable first (host path)
+        if Path(dosbox).is_absolute():
+            dosbox_abs = Path(dosbox)
+        else:
+            dosbox_abs = _resolve_tool_path(root, sdk_dir, dosbox) \
+                if sdk_dir else _resolve(root, dosbox)
+
+        # §6.3 mount semantics: C: = project root, D: = sdk root. Real
+        # DOSBox-X gets DOS drive paths inside the script; host-side fake
+        # dosbox implementations (a .bat, per the mock-kit test contract)
+        # execute the script directly on the host and need host paths.
+        is_host_fake = dosbox_abs.suffix.lower() == ".bat"
+        if is_host_fake:
+            inner_cmds = [_to_dos_paths(t) for t in rendered[1:]]
+        else:
+            # real DOSBox: path VALUES were already mapped at render time
+            # (mapping entries are individual paths, not free text) — the
+            # only residual job here is drive-path slash normalization
+            inner_cmds = [_to_dos_paths(t) for t in rendered[1:]]
+
         # fold "-c X" pairs into plain commands for the generated script
         cmds: list[str] = []
         i = 0
@@ -303,44 +368,35 @@ def _run_phase(
             else:
                 cmds.append(tok)
                 i += 1
+
         script = build_dir / f"{phase_name}.bat"
-        # user directive: log the command line (Python-side header uses the
-        # resolved absolute argv; the script itself echoes its inner commands
-        # into the log right after the sentinel reset)
+        workdir = str(root) if is_host_fake else "c:\\"
+        dos_log = Path(log_rel).name
+        # user directive: log the command line from the Python side too
         with open(root / log_rel, "a", encoding="utf-8", errors="replace") as f:
             f.write(f"[{phase_name}] cmd: {subprocess.list2cmdline(rendered)}\n")
-        # Relative command paths ({obj}, {output}) are project-root relative
-        # (§4.3), but the script runs with build_dir as cwd — change into the
-        # mounted project root first, mirroring §6.3's `mount c .` + `c:`
-        # sequence. The log filename stays relative to build_dir (script's
-        # original cwd) — sentinel protocol writes it before the cd.
-        # NOTE: with the real DOSBox-X the cd target becomes "c:\"; the
-        # host-path form is what the fake dosbox (and cmd) needs here.
-        workdir = str(root)
-        dos_log = Path(log_rel).name
+        # the script itself echoes each inner command into the log
         script.write_text(
             render_script(cmds, sentinels={"ok": sentinels.ok.name, "err": sentinels.err.name,
                                            "exitcode": sentinels.exitcode.name},
                           log=dos_log, workdir=workdir),
             encoding="utf-8", newline="",
         )
-        if Path(dosbox).is_absolute():
-            dosbox_abs = Path(dosbox)
-        else:
-            # prefer the sdk-root resolution (precheck already proved it
-            # exists); fall back to the legacy project-root join
-            dosbox_abs = _resolve_tool_path(root, sdk_dir, dosbox) \
-                if sdk_dir else _resolve(root, dosbox)
-        # §6.3 mount: C: = project root; D: = sdk root (toolchain tools like
-        # TCC/TLINK live there and DOS-side commands reference them as D:\...)
         mounts = [("c", root)]
-        if sdk_dir:
+        if not is_host_fake and sdk_dir:
             mounts.append(("d", sdk_dir))
+        # real DOSBox only sees mounted drives: invoke the script via its
+        # DOS path (c:\build\<phase>.bat); host fakes take the host path
+        dos_script = None
+        if not is_host_fake:
+            rel = script.relative_to(root)
+            dos_script = "c:" + "\\" + str(rel).replace("/", "\\")
         run_dosbox(
             dosbox_path=dosbox_abs,
             mounts=mounts,
             script_path=script,
             timeout_seconds=timeout,
+            dos_script_path=dos_script,
         )
         return
 

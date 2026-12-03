@@ -52,9 +52,11 @@ def render_script(
 
     for cmd in commands:
         # user directive: echo the executed command into the log first, then
-        # run it — build.log becomes a replayable record of the DOS side
+        # run it — build.log becomes a replayable record of the DOS side.
+        # NOTE: DOS command.com has no stderr redirect; "2>&1" would be
+        # parsed as file arguments, so only stdout is appended.
         lines.append(f"echo [dos] cmd: {cmd} >> {log}")
-        lines.append(f"{cmd} >> {log} 2>&1")
+        lines.append(f"{cmd} >> {log}")
         lines.append("if errorlevel 1 goto failure")
 
     lines += [
@@ -73,12 +75,24 @@ def build_dosbox_command(
     dosbox_path: Path,
     mounts: list[tuple[str, Path]],
     script_path: Path,
+    dos_script_path: str | None = None,
 ) -> list[str]:
-    """Assemble the DOSBox-X argv per §6.3: -c injected mount + script + exit."""
+    """Assemble the DOSBox-X argv per §6.3: -c injected mount + script + exit.
+
+    dos_script_path: the script's path AS SEEN INSIDE DOSBox (e.g.
+    "c:\\build\\compile.bat") — a host path in -c is not visible to the
+    emulated command.com, which only sees mounted drives.
+    """
     argv = [str(dosbox_path)]
     for drive, host_path in mounts:
         argv += ["-c", f"mount {drive} {host_path}"]
-    argv += ["-c", str(script_path)]
+    if dos_script_path:
+        drive = dos_script_path[0].lower()
+        argv += ["-c", drive + ":"]
+        argv += ["-c", "cd \\" + dos_script_path[3:].rsplit("\\", 1)[0]]
+        argv += ["-c", dos_script_path.rsplit("\\", 1)[-1]]
+    else:
+        argv += ["-c", str(script_path)]
     argv += ["-c", "exit"]
     return argv
 
@@ -88,8 +102,13 @@ def run_dosbox(
     mounts: list[tuple[str, Path]],
     script_path: Path | str,
     timeout_seconds: float,
+    dos_script_path: str | None = None,
 ) -> subprocess.CompletedProcess:
-    """Run one DOS-side script inside DOSBox-X with timeout enforcement (§6.3)."""
+    """Run one DOS-side script inside DOSBox-X with timeout enforcement (§6.3).
+
+    dos_script_path: script path as seen inside DOSBox (mounted drive);
+    None -> pass the host path (host-side fakes).
+    """
     dosbox_path = Path(dosbox_path)
     script_path = Path(script_path)
     if not dosbox_path.is_file():
@@ -101,7 +120,8 @@ def run_dosbox(
                           file=str(script_path),
                           hint="this is a crodev bug: the build step should have generated the script")
 
-    argv = build_dosbox_command(dosbox_path, mounts, script_path)
+    argv = build_dosbox_command(dosbox_path, mounts, script_path,
+                                dos_script_path=dos_script_path)
     proc = subprocess.Popen(
         argv,
         stdout=subprocess.PIPE,

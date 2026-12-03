@@ -39,17 +39,25 @@ class TestCompilePhaseConfig:
         assert "tcc" in joined.lower(), "stub is compiled with tcc"
 
     def test_compile_produces_main_s_obj_consumed_by_link(self):
-        """The compile output must land at the path {main_obj} resolves to,
-        so the link phase picks up the freshly compiled stub."""
+        """The compile phase produces main.obj and copies it to main_s.obj
+        (the project-relative stub product); the link phase consumes it via
+        {main_obj}, which resolves from [build].main_obj (init) or assets."""
         m = load_model(SDK, "turbo-c", "small")
-        main_obj = m["assets"]["main_obj"]
         tc = load_toolchain(SDK, "turbo-c")
         joined = " ".join(tc["phases"]["compile"]["args"])
-        # the compile command must name main_s.obj (the frozen asset name's basename)
-        assert "main_s.obj" in joined
-        # and the link phase already consumes {main_obj}
+        assert "main.obj" in joined, "compile must produce main.obj"
+        assert "main_s.obj" in joined, "copy step renames it to main_s.obj"
+        # the link phase consumes {main_obj}
         link_args = " ".join(m["phase_overrides"]["link"]["args"])
         assert "{main_obj}" in link_args
+
+    def test_main_obj_is_build_product_not_kit_asset(self):
+        """main_s.obj is produced each build — it must NOT be listed in
+        [model.assets] (which verifies kit files BEFORE phases run)."""
+        m = load_model(SDK, "turbo-c", "small")
+        assert "main_obj" not in m.get("assets", {}), (
+            "main_obj is a build product; listing it as an asset fails "
+            "verification on clean projects")
 
     def test_stub_source_shipped_next_to_toolchain_assets(self):
         """main.c must exist in the sdk tree so the DOS command can compile it."""
