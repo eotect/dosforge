@@ -64,8 +64,9 @@ def expand_defines(defines: dict, file: str = "crodev.toml [define]") -> dict[st
     """
     from crodev.phase import PLACEHOLDER_RE
 
-    pending = {k: str(v) for k, v in (defines or {}).items()
-               if isinstance(v, str)}
+    pending = {k: (v if isinstance(v, list) else str(v))
+               for k, v in (defines or {}).items()
+               if isinstance(v, (str, list))}
     resolved: dict[str, str] = {}
 
     def apply_dospath(value: str) -> str:
@@ -78,10 +79,16 @@ def expand_defines(defines: dict, file: str = "crodev.toml [define]") -> dict[st
         return value
 
     for name, value in pending.items():  # top-down, in file order
+        if isinstance(value, list):
+            # list definitions pass through verbatim — element-level
+            # definition references resolve at render time ({+x:ext}
+            # and {#x} handle their items against the full mapping)
+            resolved[name] = value
+            continue
         # single-pass substitution: only ALREADY-resolved names expand;
         # the substituted text is NOT re-parsed (one-shot semantics)
         value = PLACEHOLDER_RE.sub(
-            lambda mm: resolved.get(mm.group(1), mm.group(0)), value)
+            lambda mm: resolved.get(mm.group(3), mm.group(0)), value)
         resolved[name] = apply_dospath(value)
     return resolved
 
@@ -127,6 +134,9 @@ def _resolve_tool_path(root: Path, sdk_dir: Path, tool_path: str) -> Path:
 
 TOOL_OPTION_KEYS = {"dosbox_args"}  # [tools] options, not executables
 BUILTIN_TOOL_VALUE = "internal"  # tool handled by the builder itself
+# builder-builtin tool names: always available in phases, no [tools.X]
+# declaration required (the builder IS their implementation)
+BUILTIN_TOOLS = {"write_file", "cmder_ctrl"}
 
 
 def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
@@ -960,7 +970,8 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # Values come from the EXPANDED mapping: contract values may reference
     # definitions (obj = "{obj_dir}/asm_main.obj") and a literal
     # "{obj_dir}" directory must never hit the filesystem.
-    build_dir = _resolve(root, mapping.get("obj", "build/")).parent
+    obj_rel = mapping.get("obj") or mapping.get("obj_dir", "build") + "/"
+    build_dir = _resolve(root, obj_rel).parent
     build_dir.mkdir(parents=True, exist_ok=True)
     out_dir = _resolve(root, mapping.get("output", "out/")).parent
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -997,6 +1008,10 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         if tool_types:
             # table-driven classification (new [tools.X].type layout)
             tool_type = tool_types.get(first_tok)
+            if tool_type is None and first_tok in BUILTIN_TOOLS:
+                # builder-builtin tools (write_file, cmder_ctrl) are
+                # always available — no [tools.X] declaration needed
+                tool_type = "internal"
             if tool_type is None:
                 raise CrodevError(
                     "CFG", 3,
@@ -1063,8 +1078,15 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         first_expanded = expanded_cmd_list[0] if expanded_cmd_list else []
         builtin_names = ("cmder_ctrl", BUILTIN_TOOL_VALUE, "write_file")
         if first_expanded and first_expanded[0] in builtin_names:
+            # a phase may MIX builtin commands with normal tool commands:
+            # builtins run here; the rest fall through to the regular
+            # render path below
+            remaining: list = []
             for op_tokens in expanded_cmd_list:
                 op_name = op_tokens[0] if op_tokens else ""
+                if op_name not in builtin_names:
+                    remaining.append(op_tokens)
+                    continue
                 if op_name == "write_file" or tool_types.get("write_file") == "internal" and op_name == "write_file":
                     # ---- write_file: [<opts>, name, line, line, ...]
                     newline, py_enc, verbose = "\r\n", "mbcs", False
@@ -1082,10 +1104,33 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                         elif opt == "--verbose":
                             verbose = True
                     raw_name = str(rest[0]) if rest else ""
-                    name = _expand_random_template(raw_name, random_cache)
+                    # the file NAME may reference definitions/sources
+                    # ({link_rsp}) — render through dos_mapping like the
+                    # line content
+                    def _render_stable(text):
+                        # iterate until stable (max 5): a definition's
+                        # VALUE may itself reference another or carry a
+                        # macro ({link_rsp} -> "{out_dir}/link.rsp";
+                        # {c_objects} -> "$BUILD(...)")
+                        cur = text
+                        for _ in range(5):
+                            nxt = render_command(cur, dos_mapping)
+                            nxt = nxt if isinstance(nxt, str) else " ".join(nxt)
+                            if nxt == cur:
+                                break
+                            cur = nxt
+                        return cur
+
+                    rn = _render_stable(raw_name)
+                    rn = rn if isinstance(rn, str) else " ".join(rn)
+                    name = _expand_random_template(rn, random_cache)
                     lines_out = []
                     for tok in rest[1:]:
-                        r = render_command(str(tok), define_map)
+                        # dos_mapping (not bare define_map): contract
+                        # values ({entry}/{output}/...) and definitions
+                        # both resolve, in their DOS-side forms; iterate
+                        # until stable for nested references and macros
+                        r = _render_stable(str(tok))
                         lines_out.extend(r if isinstance(r, list) else [r])
                     # content conversion is the AUTHOR's decision
                     # (DOSPATH(...) macro) — write_file only controls the
@@ -1127,6 +1172,10 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                     # send marker: "." prefix per line — the daemon runs
                     # these WITHOUT output redirection (console only)
                     arg = "\n".join("." + ln for ln in cmd_lines)
+                # two-pass render for nested definition references
+                # ({link_rsp} whose value is "{out_dir}/link.rsp" etc.)
+                arg = render_command(arg, dos_mapping)
+                arg = arg if isinstance(arg, str) else " ".join(arg)
                 # daemon runs with CWD = project root and writes IPC files
                 # under <CWD>/cmder (cmder.c STATE_FILE = "cmder\state.txt")
                 ipc_dir = root / "cmder"
@@ -1136,7 +1185,20 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                     lf.flush()
                 _cmder_ipc(op, arg, ipc_dir, float(timeout))
             phases_run.append(phase_name)
-            continue
+            if not remaining:
+                continue  # all-builtin phase: done
+            # mixed phase: only the non-builtin commands still need the
+            # regular render/execute path — RE-CLASSIFY (the builtin
+            # first token made this look like a host phase; the real
+            # leader may be dosbox -> DOS semantics with mount args)
+            expanded_cmd_list = remaining
+            first_tok = (str(expanded_cmd_list[0][0])
+                         if expanded_cmd_list and expanded_cmd_list[0]
+                         else "")
+            tool_type = tool_types.get(first_tok)
+            if tool_type is None and first_tok in BUILTIN_TOOLS:
+                tool_type = "internal"
+            is_dos = (tool_type == "dos") or (first_tok == "dosbox")
 
         # Phase composition (§7.3 + multi-source ext):
         # - DOS phases: keep argv shape [dosbox, -c, cmd, ...] — the DOS
@@ -1145,6 +1207,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         # - native phases: argv tokens join into command lines; user
         #   multi-command elements (full command strings starting with a
         #   tool name) each run separately
+        cmd_list = expanded_cmd_list  # single source for both branches
         if is_dos:
             if _dosbox_is_host_fake(root, kit_root, tools):
                 # host fake (test .bat): the fake needs its FULL argv to
@@ -1195,6 +1258,11 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                             rendered.extend(
                                 _to_dos_paths(t) for t in rt_list)
                             i += 1
+                # second render pass: a definition's VALUE may itself
+                # reference another ({link_rsp} -> "{out_dir}/link.rsp")
+                rendered = [render_command(c, dos_mapping) for c in rendered]
+                rendered = [c if isinstance(c, str) else " ".join(c)
+                            for c in rendered]
                 # {xxx} random templates in rendered commands resolve
                 # here (same cache as write_file -> one shared name)
                 rendered = [_expand_random_template(c, random_cache)
@@ -1223,6 +1291,16 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             for tp in tools.values():
                 if isinstance(tp, str) and tp:
                     tool_names.add(Path(tp.split(" ", 1)[0]).name.lower())
+            # new [tools.X] layout: paths live in tool_tables, not in
+            # the legacy tools strings — without these the multi-command
+            # grouping never fires and a {#repeat} fanout collapses into
+            # ONE concatenated command line. Both the KEY (barename used
+            # as argv[0]) and the exe file name are registered.
+            for name, tbl in tool_tables.items():
+                tool_names.add(name.lower())
+                p = tbl.get("path")
+                if isinstance(p, str) and p:
+                    tool_names.add(Path(p.split(" ", 1)[0]).name.lower())
             groups: list[str] = []
             current: list[str] = []
             for raw in cmd_list:
@@ -1357,7 +1435,7 @@ def _build_mapping(cfg_data: dict, model: dict,
         if not isinstance(v, str) or define_map is None:
             return v
         return PLACEHOLDER_RE.sub(
-            lambda mm: define_map.get(mm.group(1), mm.group(0)), v)
+            lambda mm: define_map.get(mm.group(3), mm.group(0)), v)
 
     mapping = {
         "entry": _expand(b.get("entry", "")),
@@ -1378,6 +1456,18 @@ def _build_mapping(cfg_data: dict, model: dict,
         "asm_objs": expand_sources(src).get("asm_objs", []),
         "c_objs": expand_sources(src).get("c_objs", []),
     }
+    # every other [sources] key is a user definition too (user directive:
+    # link_files / link_rsp etc. live in [sources]) — pass through
+    # WITHOUT pre-expansion: their values may carry render-time syntax
+    # ({asm_sources:obj}) that must survive to the phase render pass
+    for k, v in src.items():
+        if k not in mapping:
+            mapping[k] = v
+    # [build] scalar keys are user definitions too (main = "main.c"
+    # alongside entry/obj_dir) — render-time references need them
+    for k, v in b.items():
+        if isinstance(v, str) and k not in mapping:
+            mapping[k] = _expand(v)
     return mapping
 
 

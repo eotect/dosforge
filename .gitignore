@@ -30,3 +30,10 @@ out/
 
 # redirect glitch artifact
 &1
+
+# experiment leftovers (nasmtc2 debugging)
+BUILD.MAP
+{OUTPUT}.MAP
+build.ok
+outlist.txt
+link.rsp

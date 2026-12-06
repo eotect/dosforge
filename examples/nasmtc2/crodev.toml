@@ -1,42 +1,77 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
 name = "nasmtc2"
-description = ""
+description = "multi-source demo: 3 asm + 2 C files, one exe"
 tool_version = "0.1.0"
+
+[path]
+# DOS 环境布局：盘符与挂载方式（程序检测 sdk 路径后注入以下定义）
+#   {sdk_drive}  = dos_sdk_drive 的值（DOS 里 sdk 根的盘符）
+#   {sdk_dir}    = sdk 根的 host 绝对路径（mount 的源）
+#   {work_drive} = dos_work_drive 的值（DOS 里项目根的盘符）
+#   {work_dir}   = 项目根的 host 绝对路径（mount 的源）
+#   {sdk_path}   = sdk 根的 host 绝对路径（同 {sdk_dir}，host 视角别名）
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[path.default]
+# host（Windows）侧路径策略
+require_ascii = false
+require_short = false
+forbid_spaces = false
+
+[path.dos]
+# DOS 侧路径策略（8.3 / ASCII / 无空格）
+require_ascii = true
+require_short = false
+forbid_spaces = true
 
 [toolchain]
 id = "tc201"
 config_version = "1.0.0"
-config_hash = "sha256:10a592213c331a12d86ffb9a5383897d08c9d8f45218d438bd3ee3c10d9c4b90"
 
-[toolchain.tools]
-nasm = "tools/nasm/nasm.exe"
-dosbox = "tools/dosbox-x/dosbox-x.exe"
-dosbox_args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf"
+[tools] #也是定义
+dosbox_dir = "tools/dosbox-x"
+nasm_dir = "tools/nasm"
+tcc_dir = "{dos_sdk_path}/tools/tc201"
+# 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
+# 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
+
+[tools.nasm]
+path = "{nasm_dir}/nasm.exe" #隐式定义了nasm = nasm.path
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.tcc]
+path = "{tcc_dir}/tcc.exe"
+type = "dos"
+
+[tools.tlink]
+path = "{tcc_dir}/tlink.exe"
+type = "dos"
 
 [model]
 id = "small"
 config_version = "1.0.0"
-config_hash = "sha256:44c48a77e5975ddcea1c5b80a20c9353d10d91279f81c49c67a991bfd575a459"
-
-[model.assets]
-start_obj = "d:/tools/tc201/lib/c0s.obj"
-runtime_lib = "d:/tools/tc201/lib/cs.lib"
-
-[model.phases]
-assemble = ["tools/nasm/nasm.exe -f obj {entry} -o {obj}", "tools/nasm/nasm.exe -f obj {#asm_sources} -o {obj_dir}/{item_stem}.obj"]
-compile = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {c_sources}", "-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}", "-c", "copy /y {main_obj} {main_obj} >nul"]
-link = ["tools/dosbox-x/dosbox-x.exe", "-c", "d:\\tools\\tc201\\tlink.exe {start_obj}+{main_obj}+{obj}+{+asm_objs}+{+c_objs},{output},{map},{runtime_lib}"]
+c_flags = "-ms"
+start_obj = "{tcc_dir}/lib/c0s.obj"
+runtime_lib = "{tcc_dir}/lib/cs.lib"
 
 [build]
 entry = "asm_main.asm"
-main_src = "f1.c"
-main_obj = "build/f1.obj"
-obj = "build/asm_main.obj"
-output = "out/app.exe"
-log = "build/build.log"
+main = "main.c"
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/app.exe"
+log = "{obj_dir}/build.log"
 timeout_seconds = 60
 
 [build.sentinels]
@@ -44,16 +79,27 @@ ok = "build.ok"
 err = "build.err"
 exitcode = "exitcode.txt"
 
-[path]
-require_ascii = true
-require_short = false
-forbid_spaces = true
+[build.defines]
+asm_cmd = "{nasm} -f obj"
+c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
 
-[hooks]
+[build.hooks]
 pre_build = ""
 post_build = ""
 
 [sources]
-asm_sources = ["liba.asm", "libb.asm", "libc.asm"]
-c_sources = ["f2.c"]
-extra_libs = []
+asm_sources = ["{entry}","liba.asm", "libb.asm", "libc.asm"]
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\.asm$/,.obj)" # $BUILD(LISTORSTRING,SEP,PREFIX,FIND,REPLACE)
+c_sources = ["{main}","f1.c","f2.c"]
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\.c$/,.obj)"
+link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
+link_rsp = "{obj_dir}/link.rsp"
+
+[build.phases]
+assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+compile = [["dosbox", "-c", "{c_cmd} {#c_sources}"]]
+link = [
+  ["write_file","--dos","--ansi","{link_rsp}","$DOSPATH({link_files})"],
+  ["dosbox", "-c", "{tlink} @{link_rsp}"],
+]
+run = [["dosbox", "-c", "{output}"]]
