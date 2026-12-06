@@ -11,7 +11,7 @@
 
 crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
 
-仓库自带的 sdk/ 已含三套 toolchain 定义（turbo-c: small/large、openwatcom: small/flat、masm: small）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
+仓库自带的 sdk/ 已含三套 toolchain 定义（tc201: small/large、openwatcom: small/flat、masm: small）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
 
 ## 0.1 前置条件（用户自备，契约 §1.2）
 
@@ -32,10 +32,10 @@ crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crode
 
 ```
 crodev-kit/（SDK，你搭一次）—— sdk/ 下只有 toolchains/（定义、模板）和 tools/（自有资产）
-  sdk/toolchains/turbo-c/toolchain.toml        ← 工具路径 + 默认 phases
-  sdk/toolchains/turbo-c/models/small.toml     ← ABI + 资产路径 + 覆盖
-  sdk/toolchains/turbo-c/small/template/asm_main.asm  ← 项目模板（含 MODEL 标记）
-  sdk/tools/turbo-c/lib/*                      ← c0s.obj / main_s.obj / cs.lib（不分 model）
+  sdk/toolchains/tc201/toolchain.toml        ← 工具路径 + 默认 phases
+  sdk/toolchains/tc201/models/small.toml     ← ABI + 资产路径 + 覆盖
+  sdk/toolchains/tc201/small/template/asm_main.asm  ← 项目模板（含 MODEL 标记）
+  sdk/tools/tc201/lib/*                      ← c0s.obj / main_s.obj / cs.lib（不分 model）
   sdk/tools/nasm/nasm.exe, sdk/tools/dosbox-x/dosbox-x.exe
 
 myproj/（init 生成）
@@ -53,17 +53,17 @@ myproj/（init 生成）
 
 ```
 crodev-kit/
-├── sdk/toolchains/turbo-c/toolchain.toml
-├── sdk/toolchains/turbo-c/models/small.toml
-├── sdk/turbo-c/small/lib/{c0s.obj, main_s.obj, cs.lib}
-├── sdk/turbo-c/small/template/asm_main.asm
+├── sdk/toolchains/tc201/toolchain.toml
+├── sdk/toolchains/tc201/models/small.toml
+├── sdk/tc201/small/lib/{c0s.obj, main_s.obj, cs.lib}
+├── sdk/tc201/small/template/asm_main.asm
 └── tools/{nasm.exe, dosbox-x/dosbox-x.exe}
 ```
 
-### 2.2 sdk/toolchains/turbo-c/toolchain.toml
+### 2.2 sdk/toolchains/tc201/toolchain.toml
 
 ```toml
-id = "turbo-c"
+id = "tc201"
 display_name = "Turbo C 2.01"
 config_version = "1.0.0"
 
@@ -84,7 +84,7 @@ dosbox = "tools/dosbox-x/dosbox-x.exe"
 # tlink 不在 [tools] 里——它是 DOS 侧路径，写在 small.toml 的 link 命令里
 
 [model_discovery]
-models_dir = "sdk/toolchains/turbo-c/models"
+models_dir = "sdk/toolchains/tc201/models"
 ```
 
 要点：`tool = "dosbox"` 是执行分派开关——crodev 看到 link 阶段的工具名是 dosbox，就把该阶段整段丢进 DOSBox-X 脚本（builder.py `_run_phase` 的 is_dos 判断）。`{entry}`/`{obj}` 等占位符来自项目 crodev.toml 的 `[build]` 表（§7.3）。
@@ -106,15 +106,15 @@ d:
 tc\tcc -ms -c main.c        # -ms = small 模型，-c 只编译
 ```
 
-得到 `main.obj`，改名 `main_s.obj` 放进 `sdk/tools/turbo-c/lib/`（工具自有资产，同工具链各 model 共享）。这个桩保证：printf 的运行环境（DS 指向 DGROUP、栈已建好）在你汇编代码运行前就绪。
+得到 `main.obj`，改名 `main_s.obj` 放进 `sdk/tools/tc201/lib/`（工具自有资产，同工具链各 model 共享）。这个桩保证：printf 的运行环境（DS 指向 DGROUP、栈已建好）在你汇编代码运行前就绪。
 
-### 2.4 sdk/toolchains/turbo-c/models/small.toml
+### 2.4 sdk/toolchains/tc201/models/small.toml
 
 ```toml
 id = "small"
 display_name = "Turbo C Small"
 config_version = "1.0.0"
-toolchain = "turbo-c"          # 必须与所在目录的 toolchain id 一致（§9.3）
+toolchain = "tc201"          # 必须与所在目录的 toolchain id 一致（§9.3）
 
 [abi]
 pointer_width = 16             # small：数据近指针
@@ -124,13 +124,13 @@ stack_cleanup_unit = 2         # cdecl：调用方按 2 字节单位清栈
 notes = "近代码近数据；DS 已由 c0s 指向 DGROUP，勿改 DS/SS"
 
 [template]
-path = "sdk/turbo-c/small/template/asm_main.asm"
+path = "sdk/tc201/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"  # 构建时校验模板头部，篡改即 CFG-009
 
 [assets]
-start_obj   = "sdk/turbo-c/small/lib/c0s.obj"
-main_obj    = "sdk/turbo-c/small/lib/main_s.obj"
-runtime_lib = "sdk/turbo-c/small/lib/cs.lib"
+start_obj   = "sdk/tc201/small/lib/c0s.obj"
+main_obj    = "sdk/tc201/small/lib/main_s.obj"
+runtime_lib = "sdk/tc201/small/lib/cs.lib"
 # 哈希用 crodev 自己算，见 §3 第 3 步
 
 [phase_overrides.link]
@@ -145,7 +145,7 @@ args = ["-c", "tlink {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"
 - `{output}`/`{map}` 来自项目 [build] 表
 - `cs.lib` 提供 printf 的实现
 
-### 2.5 模板 sdk/turbo-c/small/template/asm_main.asm
+### 2.5 模板 sdk/tc201/small/template/asm_main.asm
 
 ```nasm
 ; MODEL: SMALL
@@ -170,7 +170,7 @@ msg db 0
 model.toml 的 `[assets]` 表约定每个资产对应一个 sha256 哈希（§9.3，`hashes = { start_obj = "sha256:..." }`）。可以用 crodev 算：
 
 ```bash
-<venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\turbo-c\lib\c0s.obj'))"
+<venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tools\tc201\lib\c0s.obj'))"
 ```
 
 把三个哈希填进 `hashes` 表。此后每次 build 都会重新校验：文件被换/被改立即报 `CRODEV-ASSET-002`——这是契约的防篡改设计。TC 本体的 obj/lib 不要动；若真要换库，跑 `upgrade-model-config` 重算哈希（见 §6）。
@@ -181,9 +181,9 @@ model.toml 的 `[assets]` 表约定每个资产对应一个 sha256 哈希（§9.
 cd D:\dev                       # 路径要求：ASCII、无空格（§4.2 [path] 策略，违者 PATH-001）
 
 <venv-python> crodev.py list-toolchains                       # 默认 <crodev.py 目录>/sdk
-<venv-python> crodev.py list-models --toolchain turbo-c
+<venv-python> crodev.py list-models --toolchain tc201
 
-<venv-python> crodev.py init hello --toolchain turbo-c --model small   # SDK 用默认位置
+<venv-python> crodev.py init hello --toolchain tc201 --model small   # SDK 用默认位置
 cd hello
 ```
 
@@ -257,7 +257,7 @@ msg db "Hello, World!", 13, 10, "$"     ; 若换 int 21h/09h 则用 '$' 结尾�
 |--------|------|----------|
 | CRODEV-PATH-001 | 路径含空格/非 ASCII | 项目挪到 `D:\dev` 这类纯路径下 |
 | CRODEV-CFG-005 | toolchain/model 不存在 | 检查 kit 目录名与 --toolchain/--model 拼写 |
-| CRODEV-CFG-006 | model.toml 的 toolchain 字段与目录不符 | 保持 `toolchain = "turbo-c"` 与目录一致 |
+| CRODEV-CFG-006 | model.toml 的 toolchain 字段与目录不符 | 保持 `toolchain = "tc201"` 与目录一致 |
 | CRODEV-CFG-007 | 固化 phases 与 kit 当前配置漂移 | 跑 `upgrade-model-config` |
 | CRODEV-CFG-009 | 模板头部 model_marker 缺失/不匹配 | 恢复 `; MODEL: SMALL` 首行 |
 | CRODEV-ASSET-001/002 | 资产缺失/哈希不匹配 | 文件被动了；恢复或 upgrade-model-config |
@@ -278,7 +278,7 @@ msg db "Hello, World!", 13, 10, "$"     ; 若换 int 21h/09h 则用 '$' 结尾�
   ```
 
   它会：备份→生成 **ABI 差异清单**（ret→retf、指针 16→32、栈清理单位变化）→用 large 模板覆盖 asm_main.asm（你的旧代码存为 **asm_main.asm.old**）→更新 crodev.toml→写迁移记录到 .crodev/migrations/。**汇编源码不会被自动转换**（§15 诚实迁移）：large 下字符串是远指针，`mov ax, msg` 要改成加载段:偏移、`push` 两次、printf 调用变 `call far _printf`、返回改 `retf`——清单会提醒这些点，移植靠你，冒烟 build 通过才算完成。
-- 换工具链（turbo-c→openwatcom）：`crodev migrate-toolchain`，协议相同；要求目标 toolchain 存在同 id 的 model，否则报 MIGRATE-002。
+- 换工具链（tc201→openwatcom）：`crodev migrate-toolchain`，协议相同；要求目标 toolchain 存在同 id 的 model，否则报 MIGRATE-002。
 
 ## 7. 哨兵协议速查（§6.4，理解排错用）
 

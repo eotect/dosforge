@@ -15,3 +15,18 @@ dist/
 Thumbs.db
 .DS_Store
 *.swp
+
+# IPC runtime state (cmder daemon)
+cmder/input.txt
+cmder/output.txt
+cmder/state.txt
+/utils/cmder/CMDER/
+
+# experiment leftovers & backups
+*.bak
+*.bak2
+dirlist.txt
+out/
+
+# redirect glitch artifact
+&1

@@ -37,7 +37,7 @@ VALID_CRODEV = {
     "path": {"require_ascii": True, "require_short": True, "forbid_spaces": True},
     "toolchain.tools": {"asm": "tools/asm/asm.exe"},
     "model.assets": {"start_obj": "sdk/mock/lib/start.obj"},
-    "model.phases": {"assemble": ["asm {entry}", "link {start_obj}"]},
+    "model.phases": {"assemble": [["asm", "{entry}"], ["link", "{start_obj}"]]},
     "hooks": {"pre_build": "", "post_build": ""},
 }
 
@@ -110,9 +110,14 @@ class TestValidate:
         assert any("schema_version" in e for e in errs)
 
     def test_enum_violation_reported(self):
-        bad = {**VALID_TOOLCHAIN, "phases": {"order": ["dance"], "assemble": {}}}
+        # phases.order is an OPEN set (T-10: new toolchains add phases via
+        # config only) — names must be identifiers, not a closed enum
+        bad = {**VALID_TOOLCHAIN, "phases": {"order": ["9bad name!"], "assemble": {}}}
         errs = validate(bad, load_schema("toolchain-1.0.json"))
-        assert errs, "enum violation must be reported"
+        assert errs, "identifier-pattern violation must be reported"
+        ok = {**VALID_TOOLCHAIN, "phases": {"order": ["dance"], "assemble": {}}}
+        assert validate(ok, load_schema("toolchain-1.0.json")) == [], (
+            "custom phase names (e.g. cmder daemon phases) must be allowed")
 
     def test_pattern_violation_reported(self):
         bad = {**VALID_TOOLCHAIN, "config_version": "1.0"}  # not semver x.y.z
@@ -133,3 +138,4 @@ class TestValidate:
         bad = {**VALID_CRODEV, "model": {**VALID_CRODEV["model"], "id": 7}}
         errs = validate(bad, load_schema("crodev-2.0.json"))
         assert any("model" in e for e in errs)
+

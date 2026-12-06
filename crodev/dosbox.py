@@ -125,13 +125,14 @@ def build_dosbox_command(
     "c:\\build\\compile.bat") — a host path in -c is not visible to the
     emulated command.com, which only sees mounted drives.
     extra_args: tool-level DOSBox options from [toolchain.tools].dosbox_args
-    (e.g. ["-conf", "F:\\vms\\dosbox-x\\dosbox-x.conf"]) — inserted before
-    the -c sequence.
+    (e.g. ["-conf", "F:\\vms\\dosbox-x\\dosbox-x.conf"]) — inserted AFTER
+    the mount commands (user directive: mounts precede user args, whose
+    -c commands may rely on the drives existing).
     """
     argv = [str(dosbox_path)]
-    argv += list(extra_args or [])
     for drive, host_path in mounts:
         argv += ["-c", f"mount {drive} {host_path}"]
+    argv += list(extra_args or [])
     if dos_script_path:
         drive = dos_script_path[0].lower()
         argv += ["-c", drive + ":"]

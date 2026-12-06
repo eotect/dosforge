@@ -25,7 +25,7 @@ from crodev.errors import CrodevError  # noqa: E402
 
 
 class TestDosboxArgsCommand:
-    def test_extra_args_come_before_mounts(self, tmp_path):
+    def test_extra_args_come_after_mounts(self, tmp_path):
         argv = build_dosbox_command(
             Path("dosbox-x.exe"),
             mounts=[("c", tmp_path)],
@@ -33,9 +33,11 @@ class TestDosboxArgsCommand:
             dos_script_path="c:\\build\\link.bat",
             extra_args=["-fastlaunch", "-conf", "F:\\vms\\dbx.conf"],
         )
-        # options precede the -c injection sequence
-        assert argv[1:4] == ["-fastlaunch", "-conf", "F:\\vms\\dbx.conf"]
-        assert "-c" in argv
+        # mounts precede user options (user -c commands may need the
+        # drives); the -c injection sequence stays intact
+        assert argv[1] == "-c"
+        assert argv[2] == f"mount c {tmp_path}"
+        assert argv[3:6] == ["-fastlaunch", "-conf", "F:\\vms\\dbx.conf"]
 
     def test_no_extra_args_keeps_baseline_shape(self, tmp_path):
         argv = build_dosbox_command(

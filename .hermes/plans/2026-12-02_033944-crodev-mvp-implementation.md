@@ -9,7 +9,7 @@
 **Tech Stack:** Python 3.10+ 标准库（tomllib/jsonlib-json/schema 手写校验或 jsonschema）、tomli-w（写 TOML，可选）、pytest（测试）、NASM + DOSBox-X（用户自备，测试可用 mock toolchain 驱动）。
 
 **契约约束（每个任务都必须遵守，违反即返工）：**
-- 零硬编码：源码不得出现 "small"/"large"/"turbo-c"/"c0l.obj"/"dist/app.exe" 等字面量，全部来自配置（T-12 grep 检查）。
+- 零硬编码：源码不得出现 "small"/"large"/"tc201"/"c0l.obj"/"dist/app.exe" 等字面量，全部来自配置（T-12 grep 检查）。
 - build/run/verify/clean 只读 crodev.toml；写操作仅限 init/upgrade-model-config/migrate-*/set，写前备份 .crodev/backups/，写后校验 schema 并打印 diff。
 - 成败判定只看哨兵文件；DOSBox 超时强杀判失败。
 - 错误统一 CRODEV-<CATEGORY>-<NNN>（CFG/ASSET/PATH/BUILD/DOSBOX/MIGRATE）+ 文件/字段 + 建议操作。
@@ -198,7 +198,7 @@
 - Modify: `crodev/cli.py`（全局 --json：成功输出 {"ok":true,...}，失败输出错误对象）
 - Test: `tests/test_cli_json.py`（T-11）
 **Steps:**
-1. 写失败测试：list-toolchains 可见 mock 与 turbo-c（配置存在即可，无需本体）；--json 可 json.loads 且含关键字段。
+1. 写失败测试：list-toolchains 可见 mock 与 tc201（配置存在即可，无需本体）；--json 可 json.loads 且含关键字段。
 2. Run pytest → FAIL；实现。
 3. Run pytest → PASS。Commit: `feat: discovery commands with json output`
 
@@ -206,7 +206,7 @@
 **Objective:** T-10（纯配置 toolchain 可见且可 build）与 T-12（grep 源码无项目字面量）。
 **Files:**
 - Create: `tests/fixtures/mock-kit/sdk/toolchains/mock/toolchain.toml`、`.../models/default.toml`、占位资产
-- Create: `scripts/check_no_hardcode.py`（对 crodev/ crodev.py grep -E '"(small|large|huge|flat|turbo-c|openwatcom)"|c0l\.obj|dist/app\.exe'，命中即退出 1；注释/测试 fixture 除外需在脚本中豁免清单维护）
+- Create: `scripts/check_no_hardcode.py`（对 crodev/ crodev.py grep -E '"(small|large|huge|flat|tc201|openwatcom)"|c0l\.obj|dist/app\.exe'，命中即退出 1；注释/测试 fixture 除外需在脚本中豁免清单维护）
 - Modify: `pyproject.toml`（注册 pytest marker 或 addopts）
 **Steps:**
 1. 写失败测试：仅新增 mock 配置目录后 list-toolchains 可见且 build 走通（不改 crodev.py）。
@@ -229,7 +229,7 @@
 
 ## 风险与权衡
 
-- **真实 DOSBox-X/Turbo-C 不可用**：全链路测试用 mock toolchain（假 dosbox 可执行 + 占位资产）；真实端到端（T-02 turbo-c/large 产出 dist/app.exe）标记为 `@pytest.mark.real_kit` 跳过，待用户环境提供本体后跑。
+- **真实 DOSBox-X/Turbo-C 不可用**：全链路测试用 mock toolchain（假 dosbox 可执行 + 占位资产）；真实端到端（T-02 tc201/large 产出 dist/app.exe）标记为 `@pytest.mark.real_kit` 跳过，待用户环境提供本体后跑。
 - **tomli-w 写 TOML 丢注释**：写操作重写文件会丢失用户注释——符合契约（crodev.toml 是工具生成文件），在 README 说明。
 - **jsonschema 依赖**：若不引第三方依赖，手写校验器只支持 §9 用到的关键字，功能足够但需在 schema.py 注明限制。
 - **DOSBox 在 CI 中无显示环境**：mock 假 exe 方案规避；真实 DOSBox 调用仅 manual 验证。

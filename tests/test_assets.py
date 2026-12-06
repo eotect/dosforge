@@ -69,16 +69,4 @@ class TestVerifyAssets:
         assert ei.value.code == "CRODEV-ASSET-003"
         assert "runtime_lib" in str(ei.value)
 
-    def test_config_hash_verification(self, kit):
-        # §4.3: config_hash must match the sha256 of the corresponding
-        # SDK config file, otherwise build fails.
-        root, _ = kit
-        cfg_file = root / "sdk" / "toolchains" / "mock" / "models" / "default.toml"
-        cfg_file.parent.mkdir(parents=True, exist_ok=True)
-        cfg_file.write_text("id = 'default'\n", encoding="utf-8")
-        from crodev.assets import verify_config_hash
-        good = "sha256:" + hashlib.sha256(cfg_file.read_bytes()).hexdigest()
-        verify_config_hash(cfg_file, good)  # ok
-        with pytest.raises(CrodevError) as ei:
-            verify_config_hash(cfg_file, "sha256:" + "0" * 64)
-        assert ei.value.code == "CRODEV-ASSET-004"
+    

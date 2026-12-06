@@ -70,7 +70,9 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
             sub = sub.replace("{item}", str(item))
             sub = sub.replace("{item_stem}", Path(str(item)).stem)
             sub = PLACEHOLDER_RE.sub(
-                lambda mm: str(mapping.get(mm.group(1), "")), sub)
+                lambda mm: (mm.group(0)
+                            if set(mm.group(1)) == {"x"}
+                            else str(mapping.get(mm.group(1), ""))), sub)
             out.append(sub)
         return out
 
@@ -87,11 +89,23 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
         cmd = cmd.replace("++", "+")
     cmd = cmd.replace("+,", ",").replace(",+", ",")
 
-    # {name}: scalar or space-joined list
+    # {name}: scalar or space-joined list. An EMPTY value also swallows
+    # the space in front of it, so "{tlink} {tlink_flags} a.obj" with an
+    # empty tlink_flags renders "tlink.exe a.obj" — not "tlink.exe  a.obj"
+    # (double spaces break some DOS tools).
     def space_join(mm):
+        if mm.group(1) and set(mm.group(1)) == {"x"}:
+            return mm.group(0)  # {xxx} random template — not a definition
         val = mapping.get(mm.group(1), "")
         if isinstance(val, list):
-            return " ".join(str(x) for x in val)
-        return str(val)
+            joined = " ".join(str(x) for x in val)
+        else:
+            joined = str(val)
+        if not joined and mm.start() > 0 and cmd[mm.start() - 1] == " ":
+            return "\x00"  # marker: drop the preceding space post-sub
+        return joined
 
-    return PLACEHOLDER_RE.sub(space_join, cmd)
+    result = PLACEHOLDER_RE.sub(space_join, cmd)
+    # "<space><marker>" -> "": exactly the empty-placeholder gap; any
+    # other whitespace (e.g. inside quoted strings) is left untouched
+    return result.replace(" \x00", "").replace("\x00", "")

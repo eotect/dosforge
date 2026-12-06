@@ -1,0 +1,45 @@
+schema_version = "2.0"
+kit_root = "F:/files/workspace/projects/crodev/sdk"
+
+[project]
+name = "cmder_demo"
+description = "Demo project using cmder toolchain for DOS commands"
+tool_version = "0.1.0"
+
+[toolchain]
+id = "cmder"
+model = "daemon"
+config_version = "1.0.0"
+config_hash = "sha256:3cf1daf3934762ba42bdaa4ef5caed5a8f0c92c8036d9994e311a24360437b05"
+
+[toolchain.tools]
+cmder_ctrl = "tools/cmder/cmder_ctrl.bat"
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+dosbox_args = ""
+
+[model]
+id = "daemon"
+config_version = "1.0.0"
+config_hash = "sha256:4e1d0a1c034500fac0f80929bde6bd68cb31bcb3b450d5f7401d6aea60999b09"
+
+[model.phases]
+dos_prepare = [["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "start cmder\\cmder.exe -q"]]
+dos_execute = [["cmder_ctrl", "execute", "dir c:\\"], ["cmder_ctrl", "execute", "ver"], ["cmder_ctrl", "execute", "date"]]
+dos_exit = [["cmder_ctrl", "exit"]]
+
+[model.assets]
+start_obj = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.obj"
+main_obj = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.obj"
+runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.lib"
+
+[build]
+entry = "src/dummy.asm"
+obj = "build/dummy.obj"
+output = "out/dummy.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"

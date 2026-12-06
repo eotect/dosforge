@@ -15,7 +15,7 @@
 # Placeholders: {name} space-join, {+name} '+'-join, {#name} repeat with
 # {item}/{item_stem}.
 
-id = "turbo-c"
+id = "tc201"
 display_name = "Turbo C 2.01"
 config_version = "1.0.0"
 
@@ -31,8 +31,8 @@ args = ["-f", "obj", "{entry}", "-o", "{obj}"]
 # objects land in c:\{obj_dir}; then copy the stub product to {main_obj}
 [phases.compile]
 tool = "dosbox"
-args = ["-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} {c_sources}",
-        "-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}",
+args = ["-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {c_sources}",
+        "-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}",
         "-c", "copy /y c:\\{obj_dir}\\main.obj {main_obj} >nul"]
 
 [phases.link]
@@ -47,4 +47,4 @@ dosbox = "tools/dosbox-x/dosbox-x.exe"
 dosbox_args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf"
 
 [model_discovery]
-models_dir = "toolchains/turbo-c/models"
+models_dir = "toolchains/tc201/models"

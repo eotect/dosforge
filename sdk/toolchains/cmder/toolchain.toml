@@ -1,0 +1,49 @@
+# cmder toolchain definition
+# Provides a DOS command executor daemon as a build tool.
+# cmder.exe runs in DOSBox (started once) and executes commands via file-based IPC.
+# The control phases (execute, status, exit) run on HOST - they just manipulate
+# the cmder/ files on the shared filesystem.
+
+id = "cmder"
+display_name = "cmder DOS command executor daemon"
+config_version = "1.0.0"
+
+[phases]
+order = ["dos_prepare", "dos_execute", "dos_status", "dos_exit"]
+
+# Start cmder daemon in DOSBox (runs once)
+[phases.dos_prepare]
+commands = [
+  ["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "start cmder\\cmder.exe -q"]
+]
+
+# Execute command via cmder: write to input.txt, wait for output.txt
+# Runs on HOST - controls cmder daemon via shared filesystem
+# {cmd} is the DOS command to execute
+[phases.dos_execute]
+commands = [
+  ["cmder_ctrl", "execute", "{cmd}"]
+]
+
+# Check cmder status - runs on HOST
+[phases.dos_status]
+commands = [
+  ["cmder_ctrl", "status"]
+]
+
+# Shutdown cmder by sending exit command - runs on HOST
+[phases.dos_exit]
+commands = [
+  ["cmder_ctrl", "exit"]
+]
+
+[tools]
+# cmder_ctrl.bat - host-side control tool for cmder daemon
+cmder_ctrl = "tools/cmder/cmder_ctrl.bat"
+# dosbox for starting cmder.exe
+dosbox = "tools/dosbox-x/dosbox-x.exe"
+# Extra DOSBox args (optional, per-machine config)
+dosbox_args = ""
+
+[model_discovery]
+models_dir = "toolchains/cmder/models"

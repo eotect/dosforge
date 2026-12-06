@@ -3,12 +3,11 @@
 Load-time validation per §11: TOML syntax, JSON schema, schema_version
 compatibility. Unknown fields are kept but ignored (§4.3). All paths stay
 relative to their base directory; callers resolve them.
-
-Merge order (§7.2): toolchain defaults -> model phase_overrides -> compare
-with frozen [model.phases] from crodev.toml (drift => CRODEV-CFG-007).
 """
 from __future__ import annotations
 
+import hashlib
+import shlex
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -42,8 +41,13 @@ def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
     Accepts both layouts:
       - a kit root containing sdk/toolchains/  (contract §5.1 kit layout)
       - the sdk/ directory itself (contains toolchains/ directly)
+      - an absolute path already pointing to the sdk directory
+    This function is idempotent - calling it multiple times returns the same result.
     """
     root = Path(kit_root)
+    # If it's an absolute path and already contains toolchains/, use it directly
+    if root.is_absolute() and (root / "toolchains").is_dir():
+        return root
     if (root / "sdk" / "toolchains").is_dir():
         return root / "sdk"
     if (root / "toolchains").is_dir():
@@ -53,32 +57,93 @@ def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
     return root / "sdk"
 
 
-class ProjectConfig:
-    """Parsed view over one project's crodev.toml."""
-
-    def __init__(self, data: dict[str, Any], root: Path):
-        self.data = data
-        self.root = root
-
-    @property
-    def schema_version(self) -> str:
-        return self.data["schema_version"]
-
-    @property
-    def toolchain_id(self) -> str:
-        return self.data["toolchain"]["id"]
-
-    @property
-    def model_id(self) -> str:
-        return self.data["model"]["id"]
-
-    def section(self, dotted: str) -> dict[str, Any]:
-        """Access a top-level section; dotted names map to literal keys like 'model.assets'."""
-        return self.data.get(dotted, {})
-
-
 def _fail(number: int, message: str, file: str = PROJECT_FILE, hint: str = "") -> CrodevError:
     return CrodevError("CFG", number, message, file=file, hint=hint or None)
+
+
+def _repair_basic_string_escapes(text: str) -> str:
+    """Double lone backslashes inside TOML basic strings.
+
+    Windows paths in hand-written TOML are a common footgun: "d:\tools\tcc"
+    is invalid (\t is a tab, \l illegal). When tomllib rejects a file, this
+    repair pass re-parses with every \\ inside "..."  strings doubled, so
+    unescaped single backslashes become literal path separators. Structural
+    errors (bad tables, unbalanced quotes) are NOT repaired.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False      # inside a "..." basic string
+    in_ml = False       # inside """...""" multiline
+    in_lit = False      # inside '...' literal string (no repairs)
+    while i < n:
+        ch = text[i]
+        if in_lit:
+            out.append(ch)
+            if ch == "'" :
+                in_lit = False
+            i += 1
+            continue
+        if in_ml or in_str:
+            if ch == "\\":
+                # count consecutive backslashes; pairs pass through,
+                # an unpaired trailing backslash gets doubled
+                run = 0
+                while i + run < n and text[i + run] == "\\":
+                    run += 1
+                if run % 2 == 0:
+                    out.append(text[i:i + run])
+                    i += run
+                else:
+                    # lone backslash: valid escapes \b \t \n \f \r \" \\
+                    # \uXXXX \UXXXX pass through; anything else doubles
+                    nxt = text[i + run] if i + run < n else ""
+                    if in_ml:
+                        out.append(text[i:i + run + 1])
+                        i += run + 1
+                    elif nxt in '"bfnrtuU' and nxt:
+                        out.append(text[i:i + run + 1])
+                        i += run + 1
+                    else:
+                        out.append(text[i:i + run] + "\\")
+                        i += run
+                continue
+            out.append(ch)
+            if in_ml and text.startswith('"""', i):
+                out.append('"""')
+                i += 3
+                in_ml = False
+                continue
+            if in_str and ch == '"':
+                in_str = False
+            i += 1
+            continue
+        # not in a string
+        if ch == '"':
+            if text.startswith('"""', i):
+                in_ml = True
+                out.append('"""')
+                i += 3
+            else:
+                in_str = True
+                out.append(ch)
+                i += 1
+            continue
+        if ch == "'":
+            in_lit = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "#":
+            # comment: copy to end of line verbatim
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            out.append(text[i:j])
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _load_toml(path: Path) -> dict[str, Any]:
@@ -86,8 +151,16 @@ def _load_toml(path: Path) -> dict[str, Any]:
         with open(path, "rb") as f:
             return tomllib.load(f)
     except tomllib.TOMLDecodeError as exc:
+        # retry once with lone-backslash repair (Windows path footgun)
+        try:
+            raw = path.read_text(encoding="utf-8")
+            return tomllib.loads(_repair_basic_string_escapes(raw))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            pass
         raise _fail(2, f"TOML syntax error: {exc}", file=str(path),
-                    hint="fix the TOML syntax at the reported position") from exc
+                    hint="fix the TOML syntax at the reported position; "
+                         "unescaped backslashes in \"...\" strings must be "
+                         "doubled (\\) for literal Windows paths") from exc
 
 
 def _validate_doc(data: dict[str, Any], schema_name: str, path: Path) -> None:
@@ -98,7 +171,7 @@ def _validate_doc(data: dict[str, Any], schema_name: str, path: Path) -> None:
                     hint=f"field requirements are in schema/{schema_name}")
 
 
-def load_project(root: Path | str) -> ProjectConfig:
+def load_project(root: Path | str) -> "ProjectConfig":
     """Load and validate crodev.toml from project root (contract §10.1 steps 1-2)."""
     root = Path(root)
     path = root / PROJECT_FILE
@@ -152,7 +225,7 @@ def load_model(kit_root: Path | str, toolchain_id: str, model_id: str) -> dict[s
 def merge_configs(
     toolchain: dict[str, Any],
     model: dict[str, Any],
-    frozen_phases: dict[str, list[str]] | None = None,
+    frozen_phases: dict[str, list[list[str]]] | None = None,
     tools_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Merge toolchain defaults with model phase_overrides (contract §7.2).
@@ -162,9 +235,9 @@ def merge_configs(
     raises CRODEV-CFG-007 pointing at 'crodev upgrade-model-config'.
 
     tools_map: the [toolchain.tools] name->path mapping. Frozen
-    [model.phases] stores EXECUTABLE argv (tool alias expanded, §4.2 "由
-    init 合并 toolchain + model 后固化"), so when tools_map is given the
-    merged phases are expanded through it before comparing.
+    [model.phases] stores EXECUTABLE argv arrays (tool alias expanded, §4.2),
+    so when tools_map is given the merged phases are expanded through it
+    before comparing.
     """
     phases: dict[str, Any] = {}
     for name in toolchain.get("phases", {}).get("order", []):
@@ -173,18 +246,33 @@ def merge_configs(
         default.update(override)
         phases[name] = default
 
+    # Convert tool/args format to commands format for comparison with frozen_phases:
+    # every phase becomes ONE command (argv array with the tool alias first);
+    # multi-command phases are expressed in crodev.toml [model.phases] (§4.2)
+    for name, phase in phases.items():
+        if "tool" in phase and "args" in phase:
+            tool = phase["tool"]
+            args = phase["args"]
+            phases[name] = {"commands": [[tool] + list(args)]}
+
     effective = {**toolchain, "phases": phases}
 
     if frozen_phases is not None:
         # frozen [model.phases] stores flat executable command arrays (§4.2);
-        # expand merged {tool, args} through tools_map to the same shape (§7.2)
-        frozen_cmds = {k: [str(x) for x in v] for k, v in frozen_phases.items()}
+        # expand merged {commands} through tools_map to the same shape (§7.2)
+        frozen_cmds = {k: [list(x) for x in v] for k, v in frozen_phases.items()}
         merged_cmds = {}
         for k, v in phases.items():
-            tool = v.get("tool", "")
-            tool_path = (tools_map or {}).get(tool, tool)
-            argv = ([tool_path] if tool_path else []) + [str(x) for x in v.get("args", [])]
-            merged_cmds[k] = argv
+            commands = v.get("commands", [])
+            expanded_commands = []
+            for cmd in commands:
+                if cmd:
+                    tool = cmd[0]
+                    tool_path = (tools_map or {}).get(tool, tool)
+                    # Replace tool alias with full path
+                    new_cmd = [tool_path] + cmd[1:]
+                    expanded_commands.append(new_cmd)
+            merged_cmds[k] = expanded_commands
         if frozen_cmds != merged_cmds:
             diff = [k for k in set(frozen_cmds) | set(merged_cmds)
                     if frozen_cmds.get(k) != merged_cmds.get(k)]
@@ -192,3 +280,97 @@ def merge_configs(
                         hint="run 'crodev upgrade-model-config' to re-expand and re-freeze the phase commands")
 
     return effective
+
+
+class ProjectConfig:
+    """Parsed view over one project's crodev.toml."""
+
+    def __init__(self, data: dict[str, Any], root: Path):
+        self.data = data
+        self.root = root
+
+    @property
+    def schema_version(self) -> str:
+        return self.data["schema_version"]
+
+    @property
+    def toolchain_id(self) -> str:
+        return self.data["toolchain"]["id"]
+
+    @property
+    def model_id(self) -> str:
+        return self.data["model"]["id"]
+
+    def section(self, dotted: str) -> dict[str, Any]:
+        """Access a top-level section; dotted names map to literal keys like 'model.assets'."""
+        return self.data.get(dotted, {})
+
+
+def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dict, dict, dict]:
+    """Return (tools, assets_resolved, frozen_phases) for a kit config pair.
+
+    frozen_phases stores EXECUTABLE argv-of-argv: tool aliases in the merged
+    commands are expanded through the toolchain [tools] mapping (§4.2 "由
+    init 合并 toolchain + model 后固化"), matching what merge_configs
+    produces when the project's frozen phases are compared with tools_map.
+    """
+    effective = merge_configs(toolchain, model)
+    tools = dict(toolchain.get("tools", {}))
+    frozen = {}
+    for name, phase in effective["phases"].items():
+        expanded = []
+        for cmd in phase.get("commands", []):
+            if cmd:
+                alias = cmd[0]
+                tool_path = tools.get(alias, alias)
+                expanded.append([tool_path] + list(cmd[1:]))
+            else:
+                expanded.append(cmd)
+        frozen[name] = expanded
+    assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
+              for k, v in model.get("assets", {}).items() if k != "hashes"}
+    return tools, assets, frozen
+
+
+def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
+    """Re-expand frozen fields from current SDK configs + refresh hashes (§4.4)."""
+    root = Path(root)
+    kit_root = Path(kit_root)
+
+    import tomllib
+    with open(root / "crodev.toml", "rb") as f:
+        data = tomllib.load(f)
+
+    tc = load_toolchain(kit_root, data["toolchain"]["id"])
+    m = load_model(kit_root, data["toolchain"]["id"], data["model"]["id"])
+
+    # freeze with current configs
+    tools, assets, frozen = _freeze_expansion(kit_root, tc, m)
+
+    # refresh hashes for assets
+    import hashlib
+    def sha256_file(p: Path) -> str:
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                h.update(chunk)
+        return "sha256:" + h.hexdigest()
+
+    asset_hashes = {}
+    for k, v in assets.items():
+        p = Path(v)
+        if p.is_file():
+            asset_hashes[k] = sha256_file(p)
+
+    # update data. [model.phases] is USER-OWNED build composition (§4.3):
+    # upgrade re-freezes tools/assets/hashes but never overwrites the
+    # user's phase edits (same semantics as migrate.upgrade_model_config)
+    data["toolchain"]["config_hash"] = sha256_file(kit_root / "toolchains" / data["toolchain"]["id"] / "toolchain.toml")
+    data["model"]["config_hash"] = sha256_file(kit_root / "toolchains" / data["toolchain"]["id"] / "models" / f"{data['model']['id']}.toml")
+    data["toolchain"]["tools"] = tools
+    data["model"]["assets"] = assets
+    data["model"]["assets"]["hashes"] = asset_hashes
+
+    from crodev.writer import write_project
+    write_project(root, data, backup=True)
+    print("model configuration re-expanded and hashes refreshed")

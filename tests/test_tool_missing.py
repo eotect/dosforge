@@ -43,7 +43,9 @@ FAKE_DOSBOX = (
     "@echo off\r\n"
     ":loop\r\n"
     "if \"%~1\"==\"\" goto done\r\n"
-    "if \"%~1\"==\"-c\" call %~2\r\n"
+    "if \"%~1\"==\"-c\" (\r\n"
+    "  call %~2 || exit /b 1\r\n"
+    ")\r\n"
     "shift\r\n"
     "goto loop\r\n"
     ":done\r\n"
@@ -144,4 +146,4 @@ class TestMissingToolDiagnostics:
         proj = tmp_path / "proj"
         run_init(proj, kit_root=kit, toolchain="fakec", model="medium")
         result = run_build(proj)
-        assert result.success is True
+        assert result["ok"] is True

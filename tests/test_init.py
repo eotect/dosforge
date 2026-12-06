@@ -32,9 +32,9 @@ class TestInit:
         tools = cfg.data["toolchain"]["tools"]
         assert tools["asm"].endswith("fake_asm.bat")
         assert tools["dosbox"].endswith("fake_dosbox.bat")
-        # frozen phases are executable argv (tool paths, not aliases)
+        # frozen phases are executable argv-of-argv (tool paths, not aliases)
         assemble = cfg.data["model"]["phases"]["assemble"]
-        assert assemble[0].endswith("fake_asm.bat")
+        assert assemble[0][0].endswith("fake_asm.bat")
 
     def test_config_hashes_written(self, mock_kit, tmp_path):
         proj = tmp_path / "p3"
@@ -47,7 +47,9 @@ class TestInit:
         proj = tmp_path / "p4"
         run_init(proj, kit_root=mock_kit, toolchain="mock", model="default")
         assert (proj / "asm_main.asm").exists()
-        assert (proj / "build").is_dir()
+        # build/, out/ are no longer pre-created by init: they are
+        # defined in crodev.toml and created on demand at build time
+        assert not (proj / "build").exists()
         assert (proj / ".crodev" / "backups").is_dir()
         assert (proj / ".crodev" / "migrations").is_dir()
 

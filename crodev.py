@@ -23,6 +23,10 @@ from crodev.writer import set_project_field
 def _kit_root_from(cfg_data: dict, root: Path) -> Path:
     explicit = cfg_data.get("kit_root")
     if explicit:
+        # If explicit path is absolute, use it directly; otherwise resolve relative to project root
+        explicit_path = Path(str(explicit))
+        if explicit_path.is_absolute():
+            return explicit_path.resolve()
         return (root / str(explicit)).resolve()
     from crodev.config import default_kit_root
     return default_kit_root()
@@ -49,7 +53,7 @@ def _default_or_frozen(root: Path) -> Path:
             with open(cfg_file, "rb") as f:
                 data = tomllib.load(f)
             if data.get("kit_root"):
-                return (root / str(data["kit_root"])).resolve()
+                return _kit_root_from(data, root)
         except Exception:
             pass
     return default_kit_root()
@@ -115,21 +119,35 @@ def main(argv: list[str] | None = None) -> int:
         cfg_data = load_project(root).data
 
         if args.command == "build":
-            result = run_build(root)
+            kit_root = _kit_root_from(cfg_data, root)
+            result = run_build(root, kit_root=kit_root)
+            # builder already prints the human-readable summary
+            # (build.log + "build ok: ..." + output path); --json adds the
+            # machine-readable line only
             if args.json:
-                print(json.dumps({"ok": True, "phases": result.phases_run}, ensure_ascii=False))
+                print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
             return 0
 
         if args.command == "run":
-            run_command(root)
+            kit_root = _kit_root_from(cfg_data, root)
+            result = run_command(root, kit_root=kit_root)
+            # builder already printed the build summary; add the run verdict
+            if args.json:
+                print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
+            else:
+                phases = " → ".join(result["phases"])
+                print(f"run ok: {phases}")
             return 0
 
         if args.command == "clean":
             run_clean(root)
+            if not args.json:
+                print("cleaned build outputs")
             return 0
 
         if args.command == "verify":
-            problems = run_verify(root)
+            kit_root = _kit_root_from(cfg_data, root)
+            problems = run_verify(root, kit_root=kit_root)
             if args.json:
                 print(json.dumps({"ok": not problems, "problems": problems}, ensure_ascii=False))
             else:

@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 BANNED = [
-    r"\bturbo-c\b",
+    r"\btc201\b",
     r"\bopenwatcom\b",
     r"\bc0l\.obj\b",
     r"\bmain_l\.obj\b",

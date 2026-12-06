@@ -1,0 +1,100 @@
+schema_version = "2.0"
+
+[project]
+name = "cmder"
+description = ""
+tool_version = "0.1.0"
+
+[path]
+# DOS 环境布局（程序注入 {sdk_dir}/{work_dir}/{sdk_path}；盘符在此声明）
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[path.default]
+require_ascii = false
+require_short = false
+forbid_spaces = false
+
+[path.dos]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[toolchain]
+id = "cmder"
+config_version = "1.0.0"
+
+[tools] #也是定义
+dosbox_dir = "tools/dosbox-x"
+cmder_dir = "{dos_sdk_path}/tools/cmder"
+tcc_dir = "{dos_sdk_path}/tools/tc201"
+build_dir = "build"
+out_dir = "out"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.cmder]
+# cmder daemon：DOS 里长驻的命令解释器（sdk 提供，无需复制到项目）
+path = "{cmder_dir}/cmder.exe"
+type = "dos"
+
+[tools.cmder_ctrl]
+# 内建控制：builder 直接驱动 cmder 的文件 IPC（input/output/state）
+type = "internal"
+
+[tools.write_file]
+# 内建写文件：随机文件名（{xxx} = 随机字符），行数组写入
+type = "internal"
+
+[tools.tcc]
+path = "{tcc_dir}/tcc.exe"
+type = "dos"
+
+[tools.tlink]
+path = "{tcc_dir}/tlink.exe"
+type = "dos"
+
+[model]
+id = "daemon"
+config_version = "1.0.0"
+tcc_flags = "-I{tcc_dir}\\include -L{tcc_dir}\\lib -ms -c"
+
+[build]
+entry = "cmder.c"
+obj_dir = "build"
+out_dir = "out"
+obj = "{obj_dir}/cmder.obj"
+output = "{out_dir}/cmder.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+compile_cmd = "{tcc} {tcc_flags} -n{obj_dir} {entry}"
+link_rsp = "{obj_dir}/link{xxx}.rsp"
+link_cmd = "{tlink} @{link_rsp}"
+rsp_content = '$DOSPATH({tcc_dir}/lib/c0s.obj+{obj},{output},,{tcc_dir}/lib/cs.lib)'
+
+[build.hooks]
+pre_build = ""
+post_build = ""
+
+[build.phases]
+dos_start = [["dosbox", "-c", "{cmder}", "-c","exit"]]
+dos_execute = [
+        ["cmder_ctrl", "execute", "{compile_cmd}"],
+        ["write_file","--dos","--ansi","--verbose","{link_rsp}","{rsp_content}"],
+        ["cmder_ctrl", "execute", "{link_cmd}"],
+        ["cmder_ctrl", "send","pause"],
+]
+dos_exit = [["cmder_ctrl", "exit"]]

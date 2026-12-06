@@ -18,20 +18,18 @@
     },
     "toolchain": {
       "type": "object",
-      "required": ["id", "config_version", "config_hash"],
+      "required": ["id", "config_version"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-        "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-        "config_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"}
       }
     },
     "model": {
       "type": "object",
-      "required": ["id", "config_version", "config_hash"],
+      "required": ["id", "config_version"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-        "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-        "config_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"}
       }
     },
     "build": {
@@ -73,7 +71,13 @@
     },
     "model.phases": {
       "type": "object",
-      "additionalProperties": {"type": "array"}
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
     },
     "hooks": {
       "type": "object",

@@ -15,7 +15,14 @@ import shutil
 from pathlib import Path
 
 from crodev.assets import sha256_file
-from crodev.config import default_kit_root, load_toolchain, load_model, merge_configs, resolve_sdk_dir
+from crodev.config import (
+    _freeze_expansion,
+    default_kit_root,
+    load_model,
+    load_toolchain,
+    merge_configs,
+    resolve_sdk_dir,
+)
 from crodev.errors import CrodevError
 from crodev.writer import write_project
 
@@ -44,14 +51,10 @@ def run_init(
     tc = load_toolchain(kit_root, toolchain)   # CFG-005 on unknown
     m = load_model(kit_root, toolchain, model)  # CFG-005/006 on unknown/mismatch
 
-    # build the frozen expansion (§4.2): executable argv via tool aliases
-    effective = merge_configs(tc, m)
-    tools = dict(tc.get("tools", {}))
-    frozen_phases = {}
-    for name, phase in effective["phases"].items():
-        alias = phase.get("tool", "")
-        tool_path = tools.get(alias, alias)
-        frozen_phases[name] = ([tool_path] if tool_path else []) + list(phase.get("args", []))
+    # build the frozen expansion (§4.2): executable argv-of-argv — each
+    # phase holds a LIST of commands (multi-command phases), each command
+    # an argv array with the tool alias resolved to its path
+    tools, assets_pre, frozen_phases = _freeze_expansion(kit_root, tc, m)
 
     # asset paths are kit-relative in the model config; freeze them resolved
     assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
@@ -62,7 +65,8 @@ def run_init(
     m_path = sdk_dir / "toolchains" / toolchain / "models" / f"{model}.toml"
 
     project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "build").mkdir(exist_ok=True)
+    # build/, out/ NOT pre-created: they are defined in crodev.toml
+    # ([build].obj_dir / output) and created on demand at build time.
 
     output = tc.get("phases", {}).get("link", {}).get("args", [])
     data = {
@@ -145,8 +149,8 @@ def run_init(
     if stub_src.is_file() and "main.c" in str(_frozen_phases_text(frozen_phases)):
         shutil.copy2(stub_src, project_dir / "main.c")
 
-    # output dir from the frozen link phase (heuristic: parent of {output})
-    (project_dir / "out").mkdir(exist_ok=True)
+    # build/, out/ are NOT created here: they are defined in crodev.toml
+    # ([build].obj_dir / out paths) and created on demand at build time.
 
     (project_dir / ".crodev" / "backups").mkdir(parents=True, exist_ok=True)
     (project_dir / ".crodev" / "migrations").mkdir(parents=True, exist_ok=True)

@@ -59,4 +59,4 @@ class TestRun:
         assert data["toolchain"]["tools"]["dosbox"]
         result = run_command(mock_project)
         # with no run phase defined, run == build
-        assert result.success is True
+        assert result["ok"] is True

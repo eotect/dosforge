@@ -37,7 +37,9 @@ class TestT10NewToolchainViaConfigOnly:
         # stand-alone tools (fake assembler + fake dosbox)
         _write_crlf(kit / "tools" / "f_dosbox.bat",
                     "@echo off\r\n:loop\r\nif \"%~1\"==\"\" goto done\r\n"
-                    "if \"%~1\"==\"-c\" call %~2\r\nshift\r\ngoto loop\r\n"
+                    "if \"%~1\"==\"-c\" (\r\n"
+                    "  call %~2 || exit /b 1\r\n"
+                    ")\r\nshift\r\ngoto loop\r\n"
                     ":done\r\nexit /b 0\r\n")
         _write_crlf(kit / "tools" / "f_asm.bat",
                     "@echo off\r\nif \"%~2\"==\"\" exit /b 2\r\n"
@@ -106,14 +108,14 @@ class TestT10NewToolchainViaConfigOnly:
         proj = tmp_path / "fakec-proj"
         run_init(proj, kit_root=kit, toolchain="fakec", model="medium")
         result = run_build(proj)
-        assert result.success is True
+        assert result["ok"] is True
 
 
 class TestT12NoHardcodedLiterals:
     TOOL_SOURCE = [Path("crodev")]  # directory: scan recursively
 
     BANNED = [
-        "turbo-c", "openwatcom", "c0l.obj", "main_l.obj", "cl.lib",
+        "tc201", "openwatcom", "c0l.obj", "main_l.obj", "cl.lib",
         "dist/app.exe", '"small"', '"large"', '"huge"', '"flat"',
     ]
 

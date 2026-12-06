@@ -15,34 +15,18 @@
         "order": {
           "type": "array",
           "minItems": 1,
-          "items": {"type": "string", "enum": ["assemble", "compile","link", "run"]}
-        },
-        "assemble": {
-          "type": "object",
-          "properties": {
-            "tool": {"type": "string"},
-            "args": {"type": "array", "items": {"type": "string"}}
-          }
-        },
-        "compile": {
-          "type": "object",
-          "properties": {
-            "tool": {"type": "string"},
-            "args": {"type": "array", "items": {"type": "string"}}
-          }
-        },
-        "link": {
-          "type": "object",
-          "properties": {
-            "tool": {"type": "string"},
-            "args": {"type": "array", "items": {"type": "string"}}
-          }
-        },
-        "run": {
-          "type": "object",
-          "properties": {
-            "tool": {"type": "string"},
-            "args": {"type": "array", "items": {"type": "string"}}
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {"type": "string"}
+            }
           }
         }
       }

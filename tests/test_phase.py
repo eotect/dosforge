@@ -30,8 +30,10 @@ class TestRenderCommand:
         assert "{" not in out
 
     def test_unknown_placeholder_renders_empty(self):
-        # §7.3: 运行时未知占位符默认替换为空
-        assert render_command("tool {bogus}", {"entry": "x"}) == "tool "
+        # §7.3: 运行时未知占位符默认替换为空；空值吞掉前面的空格，
+        # 不产生双空格（user: 空 {tlink_flags} 曾留下双空格）
+        assert render_command("tool {bogus}", {"entry": "x"}) == "tool"
+        assert render_command("tool {bogus} x", {"entry": "x"}) == "tool x"
 
     def test_missing_mapping_key_at_load_time_raises(self):
         # plan Task 9: 缺失占位符在配置加载时报 CRODEV-CFG-008

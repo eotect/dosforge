@@ -19,23 +19,9 @@ from datetime import datetime
 from pathlib import Path
 
 from crodev.assets import sha256_file
-from crodev.config import load_model, load_toolchain, merge_configs, resolve_sdk_dir
+from crodev.config import _freeze_expansion, load_model, load_toolchain, resolve_sdk_dir
 from crodev.errors import CrodevError
 from crodev.writer import backup_project, write_project
-
-
-def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dict, dict, dict]:
-    """Return (tools, assets_resolved, frozen_phases) for a kit config pair."""
-    effective = merge_configs(toolchain, model)
-    tools = dict(toolchain.get("tools", {}))
-    frozen = {}
-    for name, phase in effective["phases"].items():
-        alias = phase.get("tool", "")
-        tool_path = tools.get(alias, alias)
-        frozen[name] = ([tool_path] if tool_path else []) + list(phase.get("args", []))
-    assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
-              for k, v in model.get("assets", {}).items() if k != "hashes"}
-    return tools, assets, frozen
 
 
 def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:

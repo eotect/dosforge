@@ -33,15 +33,15 @@ class TestSdkLayout:
         assert {"toolchains", "tools"} <= subdirs
 
     def test_templates_live_under_toolchains(self):
-        # turbo-c small template: toolchains/turbo-c/small/template/
-        m = load_model(SDK, "turbo-c", "small")
+        # tc201 small template: toolchains/tc201/small/template/
+        m = load_model(SDK, "tc201", "small")
         tpl = SDK / m["template"]["path"]
         assert tpl.is_file()
         assert "toolchains" in tpl.parts and "tools" not in tpl.parts
 
     def test_libs_live_under_tools(self):
-        # turbo-c small lib assets: tools/turbo-c/lib/
-        m = load_model(SDK, "turbo-c", "small")
+        # tc201 small lib assets: tools/tc201/lib/
+        m = load_model(SDK, "tc201", "small")
         for key in ("start_obj", "main_obj", "runtime_lib"):
             if key in m.get("assets", {}):
                 p = SDK / m["assets"][key]
@@ -49,7 +49,7 @@ class TestSdkLayout:
                 if "tools/" not in m["assets"][key]:
                     # absent binary: provisioning README must live at the
                     # canonical tools/<tc>/lib/ location
-                    readme = SDK / "tools" / "turbo-c" / "lib" / "README.txt"
+                    readme = SDK / "tools" / "tc201" / "lib" / "README.txt"
                     assert readme.is_file(), (
                         f"asset {key} not under tools/<tc>/lib and no provisioning note"
                     )
@@ -57,7 +57,7 @@ class TestSdkLayout:
     def test_lib_dir_shared_across_models(self):
         # directive: lib is per-TOOLCHAIN, not per-model — no model-level
         # lib directories under toolchains/
-        tc_dir = SDK / "toolchains" / "turbo-c"
+        tc_dir = SDK / "toolchains" / "tc201"
         for model_dir in tc_dir.iterdir():
             if model_dir.is_dir() and model_dir.name != "models":
                 assert not (model_dir / "lib").exists(), (
@@ -67,8 +67,8 @@ class TestSdkLayout:
 
 class TestBundledDefinitionsStillLoad:
     @pytest.mark.parametrize("tc,model,marker", [
-        ("turbo-c", "small", "MODEL: SMALL"),
-        ("turbo-c", "large", "MODEL: LARGE"),
+        ("tc201", "small", "MODEL: SMALL"),
+        ("tc201", "large", "MODEL: LARGE"),
         ("openwatcom", "small", "MODEL: SMALL"),
         ("openwatcom", "flat", "MODEL: FLAT"),
         ("masm", "small", "MODEL: SMALL"),

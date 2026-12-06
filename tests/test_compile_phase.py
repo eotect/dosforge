@@ -1,6 +1,6 @@
 """Tests for the user's compile-phase configuration + `crodev init .`.
 
-1. turbo-c toolchain.toml [phases.compile] compiles the C-side main.c stub
+1. tc201 toolchain.toml [phases.compile] compiles the C-side main.c stub
    (contract §8.1) inside DOSBox — the args must reference the stub source
    and produce main_s.obj consumed by the link phase via {main_obj}.
 2. `crodev init .` initializes the CURRENT directory; project name = the
@@ -28,7 +28,7 @@ SDK = REPO / "sdk"
 
 class TestCompilePhaseConfig:
     def test_compile_phase_compiles_main_c_stub(self):
-        tc = load_toolchain(SDK, "turbo-c")
+        tc = load_toolchain(SDK, "tc201")
         assert "compile" in tc["phases"]["order"]
         compile_phase = tc["phases"]["compile"]
         # DOS-side (dosbox); stub compiled via tcc and {main_src} placeholder
@@ -43,8 +43,8 @@ class TestCompilePhaseConfig:
         the link phase consumes it. Baseline link is single-entry; the
         multi-source joins ({+asm_objs}/{+c_objs}/{+extra_libs}) are user
         extensions documented in the kit template comments."""
-        m = load_model(SDK, "turbo-c", "small")
-        tc = load_toolchain(SDK, "turbo-c")
+        m = load_model(SDK, "tc201", "small")
+        tc = load_toolchain(SDK, "tc201")
         joined = " ".join(tc["phases"]["compile"]["args"])
         assert "{main_obj}" in joined, "copy step targets {main_obj}"
         link_args = " ".join(m["phase_overrides"]["link"]["args"])
@@ -53,7 +53,7 @@ class TestCompilePhaseConfig:
     def test_template_documents_multi_source_extension(self):
         """The kit template teaches users HOW to extend to multi-source
         (the template's job: help write crodev.toml)."""
-        tc_text = (SDK / "toolchains" / "turbo-c" / "toolchain.toml").read_text(
+        tc_text = (SDK / "toolchains" / "tc201" / "toolchain.toml").read_text(
             encoding="utf-8")
         for marker in ("{#asm_sources}", "{+asm_objs}", "{+extra_libs}",
                        "[sources]"):
@@ -62,7 +62,7 @@ class TestCompilePhaseConfig:
     def test_main_obj_is_build_product_not_kit_asset(self):
         """main_s.obj is produced each build — it must NOT be listed in
         [model.assets] (which verifies kit files BEFORE phases run)."""
-        m = load_model(SDK, "turbo-c", "small")
+        m = load_model(SDK, "tc201", "small")
         assert "main_obj" not in m.get("assets", {}), (
             "main_obj is a build product; listing it as an asset fails "
             "verification on clean projects")
@@ -70,12 +70,12 @@ class TestCompilePhaseConfig:
     def test_stub_source_shipped_next_to_toolchain_assets(self):
         """main.c must exist in the sdk tree so the DOS command can compile it."""
         candidates = [
-            SDK / "tools" / "turbo-c" / "main.c",
-            SDK / "tools" / "turbo-c" / "lib" / "main.c",
-            SDK / "toolchains" / "turbo-c" / "compile" / "main.c",
+            SDK / "tools" / "tc201" / "main.c",
+            SDK / "tools" / "tc201" / "lib" / "main.c",
+            SDK / "toolchains" / "tc201" / "compile" / "main.c",
         ]
         assert any(p.is_file() for p in candidates), (
-            "main.c stub source must be shipped in sdk/tools/turbo-c/"
+            "main.c stub source must be shipped in sdk/tools/tc201/"
         )
 
 
@@ -94,7 +94,7 @@ class TestInitDot:
         workdir.mkdir()
         monkeypatch.chdir(workdir)
         # kit that won't fight the real one: use the real bundled sdk
-        proj = run_init(".", toolchain="turbo-c", model="small")
+        proj = run_init(".", toolchain="tc201", model="small")
         assert (workdir / "crodev.toml").is_file()
         import tomllib
         data = tomllib.loads((workdir / "crodev.toml").read_text(encoding="utf-8"))
@@ -105,17 +105,20 @@ class TestInitDot:
         workdir = tmp_path / "already"
         workdir.mkdir()
         monkeypatch.chdir(workdir)
-        run_init(".", toolchain="turbo-c", model="small")
+        run_init(".", toolchain="tc201", model="small")
         with pytest.raises(CrodevError) as ei:
-            run_init(".", toolchain="turbo-c", model="small")
+            run_init(".", toolchain="tc201", model="small")
         assert ei.value.code == "CRODEV-CFG-011"
 
     def test_init_dot_creates_skeleton_files_in_place(self, tmp_path, monkeypatch):
         workdir = tmp_path / "inplace"
         workdir.mkdir()
         monkeypatch.chdir(workdir)
-        run_init(".", toolchain="turbo-c", model="small")
+        run_init(".", toolchain="tc201", model="small")
         assert (workdir / "asm_main.asm").is_file()
-        assert (workdir / "build").is_dir()
-        assert (workdir / "out").is_dir()
+        # build/, out/ are NOT created by init anymore: they come from
+        # crodev.toml ([build].obj_dir / output) and are created on
+        # demand at build time
+        assert not (workdir / "build").exists()
+        assert not (workdir / "out").exists()
         assert (workdir / ".crodev" / "backups").is_dir()

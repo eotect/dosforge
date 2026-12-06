@@ -120,10 +120,11 @@ class TestMerge:
         tc = load_toolchain(kit_dir, "mock")
         m = load_model(kit_dir, "mock", "default")
         eff = merge_configs(tc, m)
-        # model override replaced toolchain default args for assemble
-        assert eff["phases"]["assemble"]["args"] == ["-f", "obj", "-g", "{entry}"]
+        # merge now normalizes every phase to commands (argv-of-argv, §4.2);
+        # the model override replaced toolchain default args for assemble
+        assert eff["phases"]["assemble"]["commands"] == [["asm", "-f", "obj", "-g", "{entry}"]]
         # link phase untouched by model
-        assert eff["phases"]["link"]["tool"] == "linker"
+        assert eff["phases"]["link"]["commands"] == [["linker", "{start_obj}", "{output}"]]
 
     def test_merge_drift_detected(self, kit_dir):
         tc = load_toolchain(kit_dir, "mock")
@@ -138,12 +139,18 @@ class TestMerge:
         tc = load_toolchain(kit_dir, "mock")
         m = load_model(kit_dir, "mock", "default")
         eff = merge_configs(tc, m)
-        # frozen stores EXECUTABLE argv (tool alias expanded via tools, §4.2)
+        # frozen stores EXECUTABLE argv-of-argv (tool alias expanded via
+        # tools, §4.2): each phase is a list of commands, each command an
+        # argv array whose first element is the tool path
         tools = {"asm": "C:/tools/asm.exe", "linker": "C:/tools/link.exe"}
         frozen_phases = {}
         for k, v in eff["phases"].items():
-            tool = tools.get(v.get("tool", ""), v.get("tool", ""))
-            frozen_phases[k] = ([tool] if tool else []) + list(v.get("args", []))
+            cmds = []
+            for cmd in v.get("commands", []):
+                alias = cmd[0] if cmd else ""
+                tool_path = tools.get(alias, alias)
+                cmds.append(([tool_path] if tool_path else []) + list(cmd[1:]))
+            frozen_phases[k] = cmds
         eff2 = merge_configs(tc, m, frozen_phases=frozen_phases, tools_map=tools)
         assert eff2["phases"] == eff["phases"]
 

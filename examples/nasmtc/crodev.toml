@@ -1,41 +1,83 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
-name = "dev"
+name = "nasmtc"
 description = ""
 tool_version = "0.1.0"
 
-[toolchain]
-id = "turbo-c"
-config_version = "1.0.0"
-config_hash = "sha256:10a592213c331a12d86ffb9a5383897d08c9d8f45218d438bd3ee3c10d9c4b90"
+[path]
+# DOS 环境布局：盘符与挂载方式（程序检测 sdk 路径后注入以下定义）
+#   {sdk_drive}  = dos_sdk_drive 的值（DOS 里 sdk 根的盘符）
+#   {sdk_dir}    = sdk 根的 host 绝对路径（mount 的源）
+#   {work_drive} = dos_work_drive 的值（DOS 里项目根的盘符）
+#   {work_dir}   = 项目根的 host 绝对路径（mount 的源）
+#   {sdk_path}   = sdk 根的 host 绝对路径（同 {sdk_dir}，host 视角别名）
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
 
-[toolchain.tools]
-nasm = "tools/nasm/nasm.exe"
-dosbox = "tools/dosbox-x/dosbox-x.exe"
+[path.default]
+# host（Windows）侧路径策略
+require_ascii = false
+require_short = false
+forbid_spaces = false
+root = "{sdk_path}"
+
+[path.dos]
+# DOS 侧路径策略（8.3 / ASCII / 无空格）
+require_ascii = true
+require_short = false
+forbid_spaces = true
+root = "{dos_sdk_drive}:\\"
+
+
+[toolchain]
+id = "tc201"
+config_version = "1.0.0"
+
+[tools] #也是定义
+dosbox_dir = "tools/dosbox-x"
+nasm_dir = "tools/nasm"
+tcc_dir = "{dos_sdk_path}/tools/tc201"
+# 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
+# 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
+
+[tools.nasm] 
+path = "{nasm_dir}/nasm.exe" #隐式定义了nasm = nasm.path
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.tcc]
+path = "{tcc_dir}/tcc.exe"
+type = "dos"
+
+[tools.tlink]
+path = "{tcc_dir}/tlink.exe"
+type = "dos"
 
 [model]
 id = "small"
 config_version = "1.0.0"
-config_hash = "sha256:44c48a77e5975ddcea1c5b80a20c9353d10d91279f81c49c67a991bfd575a459"
-
-[model.assets]
-start_obj = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/c0s.obj"
-runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/turbo-c/lib/cs.lib"
-
-[model.phases]
-assemble = ["tools/nasm/nasm.exe", "-f", "obj", "{entry}", "-o", "{obj}"]
-compile = ["tools/dosbox-x/dosbox-x.exe","-c", "d:\\tools\\turbo-c\\tcc.exe -ms -c -nc:\\{obj_dir} c:\\{main_src}"]
-link = ["tools/dosbox-x/dosbox-x.exe","-c", "d:\\tools\\turbo-c\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+c_flags = "-ms"
+link_flags = ""
+start_obj = "{tcc_dir}/lib/c0s.obj"
+runtime_lib ="{tcc_dir}/lib/cs.lib"
 
 [build]
 entry = "asm_main.asm"
 main_src = "main.c"
-main_obj = "main.obj"
-obj = "build/asm_main.obj"
-output = "out/hello.exe"
-log = "build/build.log"
+obj_dir = "build"
+out_dir = "out"
+main_obj = "{obj_dir}/main.obj"
+obj = "{obj_dir}/asm_main.obj"
+output = "{out_dir}/hello.exe"
+log = "{obj_dir}/build.log"
 timeout_seconds = 60
 
 [build.sentinels]
@@ -43,11 +85,16 @@ ok = "build.ok"
 err = "build.err"
 exitcode = "exitcode.txt"
 
-[path]
-require_ascii = true
-require_short = false
-forbid_spaces = true
+[build.defines]
+compile_cmd = "{tcc} {c_flags} -c -n{obj_dir} {main_src}"
+link_cmd = "{tlink} {link_flags} {start_obj}+{main_obj}+{obj},{output},,{runtime_lib}"
 
-[hooks]
+[build.hooks]
 pre_build = ""
 post_build = ""
+
+[build.phases]
+assemble = [["nasm", "-f", "obj", "{entry}", "-o", "{obj}"]]
+compile = [["dosbox", "-c", "{compile_cmd}"]]
+link = [["dosbox", "-c", "{link_cmd}"]]
+run = [["dosbox", "-c", "{output}"]]

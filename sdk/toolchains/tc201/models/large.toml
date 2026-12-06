@@ -5,7 +5,7 @@
 id = "large"
 display_name = "Turbo C Large"
 config_version = "1.0.0"
-toolchain = "turbo-c"
+toolchain = "tc201"
 
 [abi]
 pointer_width = 32
@@ -15,15 +15,15 @@ stack_cleanup_unit = 2
 notes = "far 代码 + far 数据；全局/静态数据仍限 64K 段；cdecl 调用方清栈（远指针 4 字节/个）"
 
 [template]
-path = "toolchains/turbo-c/large/template/asm_main.asm"
+path = "toolchains/tc201/large/template/asm_main.asm"
 model_marker = "MODEL: LARGE"
 
 [assets]
 # USER-SUPPLIED (contract §1.2) — copy from your Turbo C distribution:
-start_obj   = "tools/turbo-c/lib/c0l.obj"
-main_obj    = "tools/turbo-c/lib/main_l.obj"
-runtime_lib = "tools/turbo-c/lib/cl.lib"
-# add hashes after copying real files (see turbo-c/small/lib/README.txt)
+start_obj   = "tools/tc201/lib/c0l.obj"
+main_obj    = "tools/tc201/lib/main_l.obj"
+runtime_lib = "tools/tc201/lib/cl.lib"
+# add hashes after copying real files (see tc201/small/lib/README.txt)
 
 [phase_overrides.link]
 tool = "dosbox"

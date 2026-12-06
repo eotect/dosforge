@@ -31,6 +31,79 @@ def backup_project(root: Path) -> Path:
     return dst
 
 
+def _render_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, list):
+        # Check if this is an array of arrays (nested lists)
+        if v and all(isinstance(x, list) for x in v):
+            items = ", ".join(_render_value(x) for x in v)
+            return f"[{items}]"
+        # Regular flat list
+        items = ", ".join(_render_value(x) for x in v)
+        return f"[{items}]"
+    s = str(v)
+    # TOML basic-string escape: backslashes and quotes must be escaped so
+    # values round-trip byte-exact.
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _render_phases(phases: dict) -> str:
+    """Render model.phases as inline table with array of arrays."""
+    parts = []
+    for phase_name, commands in phases.items():
+        if isinstance(commands, list):
+            # Render each phase as array of commands (each command is array of strings)
+            if commands and all(isinstance(c, list) for c in commands):
+                cmd_strs = ", ".join(_render_value(c) for c in commands)
+                parts.append(f'{phase_name} = [{cmd_strs}]')
+            else:
+                # Convert flat list to array of arrays (single command)
+                parts.append(f'{phase_name} = [{_render_value(commands)}]')
+    return "{" + ", ".join(parts) + "}"
+
+
+def _render_table(lines: list[str], table: dict, prefix: str = "") -> None:
+    # model.phases renders as an inline table after the scalar keys; work on
+    # a copy so the caller's data dict is never mutated (write_project may
+    # receive a live config that callers keep using afterwards)
+    phases_data = table.get("phases") if prefix == "model" else None
+    phases_str = _render_phases(phases_data) if isinstance(phases_data, dict) else None
+
+    scalars = {k: v for k, v in table.items()
+               if not isinstance(v, dict) and v is not phases_data}
+    subs = {k: v for k, v in table.items() if isinstance(v, dict)}
+
+    for k, v in scalars.items():
+        lines.append(f"{k} = {_render_value(v)}")
+
+    # Add phases as inline table after other scalars
+    if phases_str is not None:
+        lines.append(f"phases = {phases_str}")
+
+    for k, v in subs.items():
+        if v is phases_data:
+            continue
+        full = f"{prefix}.{k}" if prefix else k
+        lines.append("")
+        lines.append(f"[{full}]")
+        _render_table(lines, v, full)
+
+
+def _render_toml(data: dict) -> str:
+    lines: list[str] = []
+    # top-level scalars first (schema_version, kit_root)
+    _render_table(lines, {k: v for k, v in data.items() if not isinstance(v, dict)})
+    for k, v in data.items():
+        if isinstance(v, dict):
+            lines.append("")
+            lines.append(f"[{k}]")
+            _render_table(lines, v, k)
+    return "\n".join(lines) + "\n"
+
+
 def write_project(root: Path, data: dict, *, backup: bool = True) -> Path:
     """Serialize data back to crodev.toml with schema validation + rollback.
 
@@ -62,47 +135,6 @@ def write_project(root: Path, data: dict, *, backup: bool = True) -> Path:
         elif path.exists():
             path.unlink()
         raise
-
-
-def _render_value(v) -> str:
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    s = str(v)
-    # TOML basic-string escape: backslashes and quotes must be escaped so
-    # values round-trip byte-exact. (The old backslash->slash conversion
-    # corrupted non-path strings like DOS command lines and broke the
-    # frozen-vs-merged comparison with CRODEV-CFG-007.)
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def _render_table(lines: list[str], table: dict, prefix: str = "") -> None:
-    scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
-    subs = {k: v for k, v in table.items() if isinstance(v, dict)}
-    for k, v in scalars.items():
-        if isinstance(v, list):
-            items = ", ".join(_render_value(x) for x in v)
-            lines.append(f"{k} = [{items}]")
-        else:
-            lines.append(f"{k} = {_render_value(v)}")
-    for k, v in subs.items():
-        full = f"{prefix}.{k}" if prefix else k
-        lines.append("")
-        lines.append(f"[{full}]")
-        _render_table(lines, v, full)
-
-
-def _render_toml(data: dict) -> str:
-    lines: list[str] = []
-    # top-level scalars first (schema_version, kit_root)
-    _render_table(lines, {k: v for k, v in data.items() if not isinstance(v, dict)})
-    for k, v in data.items():
-        if isinstance(v, dict):
-            lines.append("")
-            lines.append(f"[{k}]")
-            _render_table(lines, v, k)
-    return "\n".join(lines) + "\n"
 
 
 SETTABLE_FIELDS = {

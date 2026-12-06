@@ -15,4 +15,4 @@ _asm_main:
     ret                        ; skeleton: link+run path first, fill in later
 
 section _DATA class=DATA
-msg db "hello, world!",0Dh,0Ah,0                       ; NUL-terminated strings for printf go here
+msg db "Hello, World!",0Dh,0Ah,0                       ; NUL-terminated strings for printf go here

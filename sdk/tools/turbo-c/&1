@@ -1,7 +1,0 @@
-Turbo C  Version 2.01  Copyright (c) 1987, 1988 Borland International
-d:\main.c:
-Error d:\main.c: Unable to create output file 'D\main.obj'
-*** 1 errors in Compile ***
-Error: Could not find file '2.c'
-
-	Available memory 436064

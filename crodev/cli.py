@@ -33,7 +33,11 @@ def run_clean(root: Path | str) -> None:
         except CrodevError:
             pass  # unparseable project: fall back to conventional build/
     if build_dir.is_dir():
-        shutil.rmtree(build_dir)
+        try:
+            shutil.rmtree(build_dir)
+        except PermissionError as e:
+            print(f"warning: could not remove {build_dir}: {e}", file=sys.stderr)
+            print("hint: ensure no DOSBox processes are still running", file=sys.stderr)
 
     # output dir: parent of [build].output
     if (root / "crodev.toml").is_file():
@@ -43,12 +47,15 @@ def run_clean(root: Path | str) -> None:
             if out:
                 out_dir = (root / out).parent
                 if out_dir.is_dir() and out_dir != root:
-                    shutil.rmtree(out_dir)
+                    try:
+                        shutil.rmtree(out_dir)
+                    except PermissionError as e:
+                        print(f"warning: could not remove {out_dir}: {e}", file=sys.stderr)
         except CrodevError:
             pass
 
 
-def run_verify(root: Path | str) -> list[str]:
+def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[str]:
     """Run §11 checks without building; return human-readable problems."""
     root = Path(root)
     problems: list[str] = []
@@ -58,12 +65,14 @@ def run_verify(root: Path | str) -> list[str]:
     except CrodevError as exc:
         return [str(exc)]
 
-    kit_root = (root / str(cfg.data.get("kit_root") or default_kit_root())).resolve()
+    if kit_root is None:
+        kit_root = cfg.data.get("kit_root") or default_kit_root()
+    kr = Path(kit_root)
+    kit_root = kr.resolve() if kr.is_absolute() else (root / kr).resolve()
 
     # reuse the builder's early chain by re-importing its internals lightly:
     # full re-implementation here would drift, so run the same steps and
     # collect instead of raise.
-    from crodev.assets import verify_config_hash
     from crodev.config import load_model, load_toolchain
     from crodev.pathpolicy import check_path_policy
     from crodev.template import check_model_marker
@@ -74,19 +83,6 @@ def run_verify(root: Path | str) -> list[str]:
     except CrodevError as exc:
         problems.append(str(exc))
         return problems
-
-    from crodev.config import resolve_sdk_dir
-    sdk_dir = resolve_sdk_dir(kit_root)
-    tc_path = sdk_dir / "toolchains" / cfg.toolchain_id / "toolchain.toml"
-    m_path = sdk_dir / "toolchains" / cfg.toolchain_id / "models" / f"{cfg.model_id}.toml"
-    for label, path, expected in (
-        ("toolchain", tc_path, cfg.data["toolchain"]["config_hash"]),
-        ("model", m_path, cfg.data["model"]["config_hash"]),
-    ):
-        try:
-            verify_config_hash(path, expected)
-        except CrodevError as exc:
-            problems.append(str(exc))
 
     try:
         from crodev.config import resolve_sdk_dir as _rsd
@@ -178,25 +174,25 @@ def run_list_json(
     return json.dumps(payload, ensure_ascii=False)
 
 
-def run_command(root: Path | str) -> "object":
+def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict:
     """`crodev run`: build, then execute the frozen run phase if present.
 
-    With no run phase in [model.phases], run == build.
+    With no run phase in [model.phases], run == build. Returns the build
+    result dict ({"ok": True, "phases": [...], ...}).
     """
     root = Path(root)
-    result = run_build(root)
+    result = run_build(root, kit_root=kit_root)
 
     cfg = load_project(root)
     phases = cfg.data.get("model", {}).get("phases", {})
     if "run" in phases:
         # re-execute just the run phase through the same machinery
-        from crodev.builder import _nested, _run_phase, _build_mapping, _resolve
+        from crodev.builder import _nested, _run_phase, _build_mapping, _resolve, _phase_is_dos
         from crodev.config import load_model
-        from crodev.dosbox import render_script, run_dosbox
-        from crodev.phase import render_command
         from crodev.sentinel import SentinelSet, judge_sentinels
 
-        kit_root = _resolve(root, cfg.data.get("kit_root") or default_kit_root())
+        if kit_root is None:
+            kit_root = _resolve(root, cfg.data.get("kit_root") or default_kit_root())
         model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
         tools = _nested(cfg.data, "toolchain", "tools")
         mapping = _build_mapping(cfg, model)
@@ -211,11 +207,20 @@ def run_command(root: Path | str) -> "object":
         log_rel = cfg.data["build"]["log"]
         timeout = cfg.data["build"]["timeout_seconds"]
 
-        rendered = [render_command(c, mapping) for c in phases["run"]]
+        from crodev.phase import render_command
+        run_cmds = phases["run"]
+        rendered: list[str] = []
+        for raw in run_cmds:
+            if isinstance(raw, list):
+                raw = " ".join(raw)
+            rc = render_command(raw, mapping)
+            rendered.extend(rc if isinstance(rc, list) else [rc])
+
         from crodev.config import resolve_sdk_dir as _rsd3
         _run_phase(root=root, phase_name="run", rendered=rendered, tools=tools,
                    build_dir=build_dir, log_rel=log_rel, sentinels=sentinels,
-                   timeout=timeout, sdk_dir=_rsd3(kit_root))
+                   timeout=timeout, sdk_dir=kit_root,
+                   is_dos_phase=_phase_is_dos(run_cmds, tools))
         verdict = judge_sentinels(sentinels, log_path=root / log_rel)
         if not verdict.success:
             assert verdict.error is not None

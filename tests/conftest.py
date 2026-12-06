@@ -10,7 +10,6 @@ flags live in phase args.
 from __future__ import annotations
 
 import hashlib
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -20,7 +19,10 @@ FAKE_DOSBOX = (
     'echo %* > "%~dp0dosbox_argv.txt"\r\n'
     ":loop\r\n"
     'if "%~1"=="" goto done\r\n'
-    'if "%~1"=="-c" call %~2\r\n'
+    'if not "%~1"=="-c" goto shift_on\r\n'
+    "  call %~2 || exit /b 1\r\n"
+    '  type nul > "%~dp0build.ok"\r\n'
+    ":shift_on\r\n"
     "shift\r\n"
     "goto loop\r\n"
     ":done\r\n"
@@ -31,7 +33,7 @@ FAKE_ASM = (
     "@echo off\r\n"
     "rem fake assembler: usage fake_asm.bat <input> <output>\r\n"
     'if "%~2"=="" exit /b 2\r\n'
-    'type nul > "%~2"\r\n'
+    'type nul > "%~f2"\r\n'
     "exit /b 0\r\n"
 )
 
@@ -43,6 +45,10 @@ def sha(content: bytes) -> str:
 def write_crlf(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="")
+
+
+def write_toml(path: Path, lines: list[str]) -> None:
+    write_crlf(path, "\r\n".join(lines))
 
 
 @pytest.fixture()
@@ -66,57 +72,57 @@ def mock_kit(tmp_path):
     dosbox = (kit / "tools" / "fake_dosbox.bat").as_posix()
     asm = (kit / "tools" / "fake_asm.bat").as_posix()
 
-    write_crlf(kit / "sdk" / "toolchains" / "mock" / "toolchain.toml", textwrap.dedent(f"""\
-        id = "mock"
-        display_name = "Mock Toolchain"
-        config_version = "1.0.0"
+    write_toml(kit / "sdk" / "toolchains" / "mock" / "toolchain.toml", [
+        'id = "mock"',
+        'display_name = "Mock Toolchain"',
+        'config_version = "1.0.0"',
+        '',
+        '[phases]',
+        'order = ["assemble", "link"]',
+        '',
+        '[phases.assemble]',
+        'tool = "asm"',
+        'args = ["{entry}", "{obj}"]',
+        '',
+        '[phases.link]',
+        'tool = "linker"',
+        'args = []',
+        '',
+        '[tools]',
+        f'asm = "{asm}"',
+        f'linker = "{dosbox}"',
+        f'dosbox = "{dosbox}"',
+        '',
+        '[model_discovery]',
+        'models_dir = "toolchains/mock/models"',
+    ])
 
-        [phases]
-        order = ["assemble", "link"]
-
-        [phases.assemble]
-        tool = "asm"
-        args = ["{{entry}}", "{{obj}}"]
-
-        [phases.link]
-        tool = "linker"
-        args = []
-
-        [tools]
-        asm = "{asm}"
-        linker = "{dosbox}"
-        dosbox = "{dosbox}"
-
-        [model_discovery]
-        models_dir = "toolchains/mock/models"
-    """))
-
-    write_crlf(kit / "sdk" / "toolchains" / "mock" / "models" / "default.toml", textwrap.dedent(f"""\
-        id = "default"
-        display_name = "Mock Default"
-        config_version = "1.0.0"
-        toolchain = "mock"
-
-        [abi]
-        pointer_width = 16
-        return_instruction = "ret"
-        stack_cleanup_unit = 2
-        notes = "mock model for tests"
-
-        [template]
-        path = "mock/template/asm_main.asm"
-        model_marker = "MODEL: MOCK"
-
-        [assets]
-        start_obj = "sdk/mock/lib/start.obj"
-        main_obj = "sdk/mock/lib/main.obj"
-        runtime_lib = "sdk/mock/lib/rt.lib"
-        hashes = {{ start_obj = "{sha(start_obj)}", main_obj = "{sha(main_obj)}", runtime_lib = "{sha(rt_lib)}" }}
-
-        [phase_overrides.link]
-        tool = "dosbox"
-        args = ["-c", "copy /b { '{start_obj}' }+{ '{main_obj}' }+{ '{runtime_lib}' } { '{obj}' } && copy /y { '{obj}' } { '{output}' }"]
-    """))
+    write_toml(kit / "sdk" / "toolchains" / "mock" / "models" / "default.toml", [
+        'id = "default"',
+        'display_name = "Mock Default"',
+        'config_version = "1.0.0"',
+        'toolchain = "mock"',
+        '',
+        '[abi]',
+        'pointer_width = 16',
+        'return_instruction = "ret"',
+        'stack_cleanup_unit = 2',
+        'notes = "mock model for tests"',
+        '',
+        '[template]',
+        'path = "mock/template/asm_main.asm"',
+        'model_marker = "MODEL: MOCK"',
+        '',
+        '[assets]',
+        'start_obj = "sdk/mock/lib/start.obj"',
+        'main_obj = "sdk/mock/lib/main.obj"',
+        'runtime_lib = "sdk/mock/lib/rt.lib"',
+        f'hashes = {{ start_obj = "{sha(start_obj)}", main_obj = "{sha(main_obj)}", runtime_lib = "{sha(rt_lib)}" }}',
+        '',
+        '[phase_overrides.link]',
+        'tool = "dosbox"',
+        'args = ["-c", "copy /b {start_obj}+{main_obj}+{runtime_lib} {obj} && copy /y {obj} {output}"]',
+    ])
 
     (kit / "sdk" / "mock" / "lib").mkdir(parents=True)
     (kit / "sdk" / "mock" / "lib" / "start.obj").write_bytes(start_obj)
@@ -148,57 +154,57 @@ def mock_project(tmp_path, mock_kit):
     dosbox = (mock_kit / "tools" / "fake_dosbox.bat").as_posix()
     asm = (mock_kit / "tools" / "fake_asm.bat").as_posix()
 
-    write_crlf(proj / "crodev.toml", textwrap.dedent(f"""\
-        schema_version = "2.0"
-
-        kit_root = "{mock_kit.as_posix()}"
-
-        [project]
-        name = "mockproj"
-        description = "test project"
-        created_at = "2026-12-02T00:00:00Z"
-        tool_version = "0.1.0"
-
-        [toolchain]
-        id = "mock"
-        config_version = "1.0.0"
-        config_hash = "{sha(tc_cfg)}"
-
-        [model]
-        id = "default"
-        config_version = "1.0.0"
-        config_hash = "{sha(m_cfg)}"
-
-        [build]
-        entry = "asm_main.asm"
-        obj = "build/asm_main.obj"
-        output = "out/app.exe"
-        map = "out/app.map"
-        log = "build/build.log"
-        timeout_seconds = 60
-        sentinels = {{ ok = "build.ok", err = "build.err", exitcode = "exitcode.txt" }}
-
-        [path]
-        require_ascii = true
-        require_short = false
-        forbid_spaces = true
-
-        [toolchain.tools]
-        asm = "{asm}"
-        linker = "{dosbox}"
-        dosbox = "{dosbox}"
-
-        [model.assets]
-        start_obj = "{(mock_kit / 'sdk/mock/lib/start.obj').as_posix()}"
-        main_obj = "{(mock_kit / 'sdk/mock/lib/main.obj').as_posix()}"
-        runtime_lib = "{(mock_kit / 'sdk/mock/lib/rt.lib').as_posix()}"
-
-        [model.phases]
-        assemble = ["{asm}", "{{entry}}", "{{obj}}"]
-        link = ["{dosbox}", "-c", "copy /b {{start_obj}}+{{main_obj}}+{{runtime_lib}} {{obj}} && copy /y {{obj}} {{output}}"]
-
-        [hooks]
-        pre_build = ""
-        post_build = ""
-    """))
+    write_toml(proj / "crodev.toml", [
+        'schema_version = "2.0"',
+        '',
+        f'kit_root = "{mock_kit.as_posix()}"',
+        '',
+        '[project]',
+        'name = "mockproj"',
+        'description = "test project"',
+        'created_at = "2026-12-02T00:00:00Z"',
+        'tool_version = "0.1.0"',
+        '',
+        '[toolchain]',
+        'id = "mock"',
+        'config_version = "1.0.0"',
+        f'config_hash = "{sha(tc_cfg)}"',
+        '',
+        '[model]',
+        'id = "default"',
+        'config_version = "1.0.0"',
+        f'config_hash = "{sha(m_cfg)}"',
+        '',
+        '[build]',
+        'entry = "asm_main.asm"',
+        'obj = "build/asm_main.obj"',
+        'output = "out/app.exe"',
+        'map = "out/app.map"',
+        'log = "build/build.log"',
+        'timeout_seconds = 60',
+        'sentinels = { ok = "build.ok", err = "build.err", exitcode = "exitcode.txt" }',
+        '',
+        '[path]',
+        'require_ascii = true',
+        'require_short = false',
+        'forbid_spaces = true',
+        '',
+        '[toolchain.tools]',
+        f'asm = "{asm}"',
+        f'linker = "{dosbox}"',
+        f'dosbox = "{dosbox}"',
+        '',
+        '[model.assets]',
+        f'start_obj = "{(mock_kit / "sdk/mock/lib/start.obj").as_posix()}"',
+        f'main_obj = "{(mock_kit / "sdk/mock/lib/main.obj").as_posix()}"',
+        f'runtime_lib = "{(mock_kit / "sdk/mock/lib/rt.lib").as_posix()}"',
+        '',
+        '[model.phases]',
+        f'assemble = [["{asm}", "{{entry}}", "{{obj}}"]]',
+        f'link = [["{dosbox}", "-c", "copy /b {{start_obj}}+{{main_obj}}+{{runtime_lib}} {{obj}} && copy /y {{obj}} {{output}}"]]',
+        '',
+        '[hooks]',
+        'pre_build = ""',
+        'post_build = ""',
+    ])
     return proj

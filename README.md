@@ -15,7 +15,7 @@ python -m venv .venv
 
 ```bash
 # 1. 用 kit 初始化项目（SDK 默认在 crodev.py 同级的 sdk/；也可 --kit-root 显式指定）
-.venv\Scripts\python crodev.py init myproj --toolchain turbo-c --model large
+.venv\Scripts\python crodev.py init myproj --toolchain tc201 --model large
 
 # 2. 校验配置/资产/模板/路径（不构建）
 .venv\Scripts\python -c "from crodev.cli import run_verify; print(run_verify('myproj'))"   # [] = 健康
@@ -86,7 +86,7 @@ sdk/<new-id>/<m>/template/asm_main.asm     # 头部含 model_marker
 .venv\Scripts\python scripts/check_no_hardcode.py # T-12 零硬编码检查（exit 0 = 通过）
 ```
 
-测试用 mock kit（假 dosbox/asm 批处理 + 占位资产哈希）全链路驱动，无需真实 DOSBox-X/Turbo C。真实工具链验收（T-02 turbo-c/large 产出 dist/app.exe）待资产就位后在真机执行。
+测试用 mock kit（假 dosbox/asm 批处理 + 占位资产哈希）全链路驱动，无需真实 DOSBox-X/Turbo C。真实工具链验收（T-02 tc201/large 产出 dist/app.exe）待资产就位后在真机执行。
 
 ## 状态
 

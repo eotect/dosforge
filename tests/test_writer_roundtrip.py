@@ -1,6 +1,6 @@
 """Regression: the TOML writer must round-trip every string byte-exact.
 
-User-reported: a DOS command line with backslashes ("d:\\tools\\turbo-c\\tcc.exe ...")
+User-reported: a DOS command line with backslashes ("d:\\tools\\tc201\\tcc.exe ...")
 was rewritten to forward slashes by _render_value's backslash->slash
 conversion, so upgrade-model-config froze a DIFFERENT string than
 merge_configs expands -> permanent CRODEV-CFG-007 drift.
@@ -49,22 +49,23 @@ def make_project(tmp_path: Path, extra: dict) -> Path:
 
 class TestRoundTrip:
     def test_backslash_command_line_round_trips(self, tmp_path):
-        dos_cmd = "d:\\tools\\turbo-c\\tcc.exe -ms -c -nd main.c"
-        extra = {"model": {"phases": {"compile": ["tools/dosbox-x/dosbox-x.exe",
-                                                  "-c", dos_cmd]}}}
+        dos_cmd = "d:\\tools\\tc201\\tcc.exe -ms -c -nd main.c"
+        extra = {"model": {"phases": {"compile": [["tools/dosbox-x/dosbox-x.exe",
+                                                   "-c", dos_cmd]]}}}
         path = make_project(tmp_path, extra)
         with open(path, "rb") as f:
             parsed = tomllib.load(f)
-        frozen_cmd = parsed["model"]["phases"]["compile"][2]
+        frozen_cmd = parsed["model"]["phases"]["compile"][0][2]
         assert frozen_cmd == dos_cmd, (
             f"writer corrupted the command: {frozen_cmd!r} != {dos_cmd!r}")
 
     def test_upgrade_refreeze_is_stable(self, tmp_path):
         """freeze -> write -> read -> freeze again must be idempotent."""
         from crodev.writer import write_project
-        argv = ["tools/dosbox-x/dosbox-x.exe", "-c",
-                "d:\\tools\\turbo-c\\tcc.exe -ms -c -nd main.c",
-                "-c", "copy /y main.obj main_s.obj >nul"]
+        argv = [["tools/dosbox-x/dosbox-x.exe", "-c",
+                 "d:\\tools\\tc201\\tcc.exe -ms -c -nd main.c"],
+                ["tools/dosbox-x/dosbox-x.exe", "-c",
+                 "copy /y main.obj main_s.obj >nul"]]
         extra = {"model": {"phases": {"compile": argv}}}
         p1 = make_project(tmp_path / "a", extra)
         with open(p1, "rb") as f:

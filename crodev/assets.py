@@ -1,8 +1,8 @@
 """Asset existence and sha256 verification (contract §11, §9.3).
 
-Checked on every build: asset files must exist, hashes must match, and
-crodev.toml config_hash values must equal the sha256 of the
-corresponding SDK config file (§4.3).
+Checked on every build: asset files must exist and declared hashes
+must match (§11). (config_hash vs SDK config files was removed: the
+user owns crodev.toml after init.)
 """
 from __future__ import annotations
 
@@ -48,16 +48,3 @@ def verify_assets(base: Path | str, assets: dict[str, Any]) -> None:
                               hint="the file changed since the config was frozen; refresh hashes with 'crodev upgrade-model-config'")
 
 
-def verify_config_hash(config_path: Path | str, expected: str) -> None:
-    """Verify a config_hash value from crodev.toml against the actual SDK file (§4.3)."""
-    config_path = Path(config_path)
-    if not config_path.is_file():
-        raise CrodevError("ASSET", 1, f"config file missing: {config_path}", file=str(config_path),
-                          hint="the SDK layout changed; re-run 'crodev upgrade-model-config'")
-    actual = sha256_file(config_path)
-    if actual != expected:
-        raise CrodevError("ASSET", 4, f"config_hash mismatch for {config_path.name} "
-                                      f"(expected {expected}, got {actual})",
-                          file=str(config_path),
-                          hint="crodev.toml was frozen against a different SDK state; "
-                               "run 'crodev upgrade-model-config' or 'crodev init'")
