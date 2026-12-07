@@ -1,0 +1,101 @@
+# Microsoft BASIC Professional Development System 7.1 toolchain definition.
+#
+# 新架构（装载期求值）：工具与路径定义在 [tools]（表 = 工具实例，
+# type = windows/dos/internal；标量 = 普通定义）。占位符在配置装载
+# 时全部求值、结果定稿：
+#   {name}   定义替换（列表值空格连接）
+#   {+name}  '+' 连接
+#   {#name}  repeat：整条命令按列表展开，{item}/{item_stem} 取项
+#   {xxx}    随机名（长度 = x 个数；写入与引用自动同名）
+#   $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE)
+#            列表变换：join + 前缀 + 正则替换（尾参可省）
+#   $DOSPATH(text)  斜杠转 DOS 形态
+#
+# 编译流程：hello.bas --BC.EXE (DOS)--> hello.OBJ --LINK.EXE (DOS)--> hello.EXE
+#   BC /O [/Fs] 编出独立 exe 的 OBJ（否则要 BRUN71 运行时模块）
+#   LINK obj,exe,,BCL71ENR.LIB;  （BCL71xx = 独立运行库；BRUN71xx = 运行时库）
+#
+# 下面的 [phases] 是 init 播种新项目 crodev.toml 的种子（init 后
+# 用户全权，可自由改写）。
+
+id = "pds71"
+display_name = "Microsoft BASIC PDS 7.1"
+config_version = "2.0.0"
+
+[tools]
+# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
+# builder 内建）。标量键同时是普通定义（可被引用）。
+dosbox_dir = "tools/dosbox-x"
+pds_dir = "{dos_sdk_path}/tools/pds71"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+# 挂载是数据（用户指令）：args 模板即挂载方式，{sdk_dir}/{work_dir}
+# 等由程序注入
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.bc]
+path = "{pds_dir}/bc.exe"
+type = "dos"
+
+[tools.link]
+path = "{pds_dir}/link.exe"
+type = "dos"
+
+[tools.lib]
+path = "{pds_dir}/lib.exe"
+type = "dos"
+
+[tools.qbx]
+path = "{pds_dir}/qbx.exe"
+type = "dos"
+
+[phases]
+order = ["compile", "link"]
+
+# compile：DOS 跑 bc；{#bas_sources} 每源一条命令（装载期展开）；
+# /O = 独立 exe（stand-alone），/Fs = near strings（对应 *ENR 库）
+[phases.compile]
+# 每源一条 bc 命令：BC 的逗号段显式给 OBJ 路径（CWD=c:\ 项目根，
+# 默认会落项目根）；尾部 ";" 是 BC 的命令行终止符——缺了它 BC 进入
+# 交互式追问（obj/exe/list 名），在 DOSBox 里挂死
+commands = [
+  ["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\{item_stem}.obj;"],
+]
+
+# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ link @rsp
+# （QB 的 LINK 同样受 127 字符命令行限制，多 OBJ 时走响应文件）
+[phases.link]
+# LINK 5.10 的 @rsp = 多行应答（一行一个提示）；write_file 的每个
+# 参数 token 写一行。**rsp 尾部要多输入一行空行**（用户验证）：
+# LINK 处理完应答后还会从同一文件读一次，空行给它干净的收尾
+#（否则 L1102 unexpected end-of-file）
+commands = [
+  ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp",
+   "$DOSPATH({bas_objects})", "$DOSPATH({output})", "",
+   "$DOSPATH({standalone_lib})", "", ""],
+  ["dosbox", "-c", "{link_cmd} @{obj_dir}/link{xxx}.rsp"],
+]
+
+[defines]
+bc_cmd = "{bc} /O /Fs /FPi"
+link_cmd = "{link}"
+bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\.bas$/,.obj)"
+# link_files：LINK 5.10 的 @rsp 是**多行应答**（一行一个提示）——
+# 行1 Object Modules（OBJ 之间空格连接）、行2 Run File、行3 List
+# File（空 = 不生成 map）、行4 Libraries；末尾留一个空行（LINK
+# 读完提示后还要读一次 stdin，空行给它 EOF 之外的缓冲）
+# （CWD=c:\ 项目根，OBJ 带 build\ 前缀）
+# link_files 已内联到 [phases.link] 的 write_file 多 token（每 token 一行）
+
+# init 播种的骨架（BASIC 项目：entry 是 .bas，无 C 桩；sources 键名
+# 与 [phases] 引用一致）
+[skeleton]
+entry = "hello.bas"
+sources = ["bas_sources"]
+
+[model_discovery]
+models_dir = "toolchains/pds71/models"

@@ -163,6 +163,48 @@ def run_resolve(root: Path | str, *, kit_root: Path | str | None = None) -> str:
     return "\n".join(out)
 
 
+def run_export(root: Path | str, dest: str, *,
+               kit_root: Path | str | None = None,
+               force: bool = False) -> Path:
+    """`crodev export <file>`: write the FULLY EXPANDED config (the
+    load-time evaluation result — every {ref} and macro final) to a new
+    file. The exported file is self-contained: replacing crodev.toml
+    with it builds identically (same contract as `resolve`, but to a
+    file instead of stdout).
+
+    Refuses to overwrite an existing file unless --force (§15: config
+    writes are explicit user actions).
+    """
+    from crodev.errors import CrodevError
+    root = Path(root)
+    dest_path = Path(dest)
+    if not dest_path.is_absolute():
+        dest_path = root / dest_path
+    if dest_path.exists() and not force:
+        raise CrodevError(
+            "CFG", 15, f"export destination already exists: {dest_path.name}",
+            file=str(dest_path),
+            hint="choose another name, or pass --force to overwrite")
+    text = run_resolve(root, kit_root=kit_root)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    dest_path.write_text(text, encoding="utf-8", newline="\n")
+
+    # schema-validate the EXPORT (the file claims to be a valid
+    # crodev.toml — prove it at write time, not at next load)
+    from crodev.config import _load_toml, _validate_doc
+    try:
+        data = _load_toml(dest_path)
+        _validate_doc(data, "crodev-2.0.json", dest_path)
+    except CrodevError as exc:
+        raise CrodevError(
+            "CFG", 16, f"exported file failed schema validation: {exc.message}",
+            file=str(dest_path),
+            hint="this is a bug — the resolve output should always validate")
+    print(f"export ok: {dest_path} "
+          f"({len(text.splitlines())} lines, fully expanded)")
+    return dest_path
+
+
 def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[str]:
     """Run §11 checks without building; return human-readable problems."""
     root = Path(root)
@@ -282,6 +324,176 @@ def run_list_json(
     return json.dumps(payload, ensure_ascii=False)
 
 
+def run_dryrun(root: Path | str, *, kit_root: Path | str | None = None) -> None:
+    """`crodev --dryrun run`: print every phase command the build WOULD
+    run (preprocess output — final text), execute nothing."""
+    from crodev.builder import load_expanded
+    lx = load_expanded(root, kit_root)
+    print("dryrun: nothing executed. Phases that WOULD run:")
+    for name, cmds in lx["phases"].items():
+        print(f"  [{name}]")
+        for cmd in cmds:
+            print(f"    {' '.join(cmd)}")
+
+
+def run_target(root: Path | str, target: str, rest: list[str], *,
+               kit_root: Path | str | None = None,
+               dryrun: bool = False) -> None:
+    """`crodev run <target> [args...]` — run ONE tool or ONE phase.
+
+    LOAD-TIME contract (user directive): crodev.toml content is fully
+    expanded BEFORE any action executes — the executor below sees only
+    final text (no {ref}, no macros). CLI args (the only input from
+    outside crodev.toml) are evaluated here too, once, same engine.
+
+    target forms:
+      tool_name      — run the [tools.<name>] instance: argv =
+                       [tools.X.path, *tools.X.args, *args]. type decides
+                       the execution path: "dos" tools are wrapped in the
+                       [tools.dosbox] mount environment; "windows" run on
+                       the host.
+      phase:<name>   — run one [build.phases].<name> entry (no build).
+    """
+    from crodev.builder import (_run_phase, _resolve, _resolve_tool_path,
+                                load_expanded)
+    from crodev.config import default_kit_root as _dkr
+    from crodev.sentinel import SentinelSet, judge_sentinels
+    from crodev.phase import evaluate as _evaluate
+    from crodev.errors import CrodevError
+
+    root = Path(root)
+    lx = load_expanded(root, kit_root)
+    cfg = lx["cfg"]
+    mapping = lx["mapping"]
+    define_map = lx["define_map"]
+    tools_tbl = lx["tools"]
+    model = lx["model"]
+    sdk_dir = lx["sdk_dir"]
+
+    if kit_root is None:
+        kit_root = _resolve(root, cfg.data.get("kit_root") or _dkr())
+
+    cfg_data = lx["cfg_data"]
+    build_dir = _resolve(root, str(mapping.get("obj_dir", "build")))
+    build_dir.mkdir(parents=True, exist_ok=True)
+    out_rel = mapping.get("output", cfg_data["build"]["output"])
+    out_dir = (root / out_rel).parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sent_cfg = cfg_data["build"]["sentinels"]
+    sentinels = SentinelSet(
+        ok=build_dir / sent_cfg["ok"],
+        err=build_dir / sent_cfg["err"],
+        exitcode=build_dir / sent_cfg["exitcode"],
+    )
+    sentinels.clear()
+    log_rel = mapping.get("log", cfg_data["build"]["log"])
+    # run contract (user directive): NO timeout — tools run as long
+    # as they need (build keeps [build].timeout_seconds)
+    timeout = None
+
+    def _ev(s: str) -> str:
+        # CLI args: the only input outside crodev.toml — evaluated
+        # ONCE here (same load-time engine), result final
+        out = _evaluate(s, mapping, {})
+        return out if isinstance(out, str) else " ".join(out)
+
+    tool_types = {k: (v.get("type", "windows") if isinstance(v, dict)
+                      else "windows") for k, v in tools_tbl.items()}
+
+    if target.startswith("phase:"):
+        # ---- run one [build.phases] entry (already fully expanded) ----
+        phase_name = target[len("phase:"):]
+        phases = lx["phases"]
+        if phase_name not in phases:
+            raise CrodevError(
+                "CFG", 3, f"phase {phase_name!r} not found in [build.phases]",
+                file="crodev.toml [build.phases]",
+                hint=f"available phases: {sorted(phases)}")
+        # phases[phase_name] = list of commands; each command =
+        # list of tokens (already fully expanded at load time)
+        cmds = phases[phase_name]
+        first_cmd = cmds[0] if cmds else []
+        first_tok = str(first_cmd[0]) if first_cmd else ""
+        is_dos = (tool_types.get(first_tok) == "dos") or (first_tok == "dosbox")
+        # tokens are FINAL text (preprocess contract) — assembly only
+        rendered = [" ".join(cmd) if isinstance(cmd, list) else str(cmd)
+                    for cmd in cmds]
+        _run_phase(root=root, phase_name=phase_name, rendered=rendered,
+                   dryrun=dryrun,
+                   tools=tools_tbl, build_dir=build_dir, log_rel=log_rel,
+                   sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+                   is_dos_phase=is_dos, tc_id=cfg.toolchain_id,
+                   tool_types=tool_types,
+                   tool_tables={k: v for k, v in tools_tbl.items()
+                                if isinstance(v, dict)},
+                   define_map=define_map)
+        verdict = judge_sentinels(sentinels, log_path=root / log_rel)
+        if not verdict.success:
+            assert verdict.error is not None
+            raise verdict.error
+        return
+
+    # ---- run one [tools.X] instance ----
+    tool_name = target
+    tbl = tools_tbl.get(tool_name)
+    if tbl is None:
+        raise CrodevError(
+            "CFG", 5, f"tool {tool_name!r} not found in [tools]",
+            file="crodev.toml [tools]",
+            hint=f"available tools: {sorted(k for k in tools_tbl)}")
+    if not isinstance(tbl, dict):
+        raise CrodevError(
+            "CFG", 4, f"[tools.{tool_name}] must be a table (path/type/args)",
+            file=f"crodev.toml [tools.{tool_name}]",
+            hint="new layout: [tools.<name>] with path + type (+args)")
+    tool_path = str(tbl.get("path", ""))
+    tool_type = str(tbl.get("type", "windows"))
+    tool_args = [str(a) for a in tbl.get("args", []) if isinstance(a, str)]
+
+    cli_args = [_ev(a) for a in rest]
+    if tool_type == "dos":
+        # DOS tool: the executor (_run_phase) owns the dosbox launch
+        # (mount env from [tools.dosbox] — ONE assembly point, same as
+        # build phases). Here we only shape the command as tokens —
+        # dryrun and real execution then show/print the SAME thing.
+        if not isinstance(tools_tbl.get("dosbox"), dict):
+            raise CrodevError(
+                "CFG", 4, f"tool {tool_name!r} is type=dos but [tools.dosbox] "
+                          "is not a table (mount args needed)",
+                file="crodev.toml [tools.dosbox]",
+                hint="type=dos tools run inside the dosbox mount environment")
+        # tool_path/tool_args are FINAL text (preprocess expanded
+        # [tools.X]) — used directly; only CLI args get the one-time
+        # evaluation (they are input from OUTSIDE crodev.toml).
+        # NO dosbox shell here: the bare DOS command is the phase
+        # script line; _run_phase (dos branch) adds the dosbox launch
+        # (mount env) — one assembly point, same as build phases
+        rendered = [[tool_path, *tool_args, *cli_args]]
+        is_dos = True
+    else:
+        # windows tool: resolve the exe against the sdk tree, run on
+        # host. tool_path/tool_args are FINAL text (preprocess) —
+        # only CLI args carry the one-time evaluation. No quoting needed
+        # anywhere: host branch runs list argv (CRT handles spaces).
+        rp = _resolve_tool_path(root, sdk_dir, tool_path)
+        # TOKEN LIST (no join): host branch runs list argv — the CRT
+        # quotes space-containing elements; split(" ") here would
+        # shred "-c mount d <path>" into bare "-c mount" (empty cmd)
+        rendered = [[str(rp)] + tool_args + cli_args]
+        is_dos = False
+    _run_phase(root=root, phase_name=f"run:{tool_name}", rendered=rendered,
+               dryrun=dryrun,
+               direct_argv=(tool_type == "dos"),
+               tools=tools_tbl, build_dir=build_dir, log_rel=log_rel,
+               sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+               is_dos_phase=is_dos, tc_id=cfg.toolchain_id,
+               passthrough=True,
+               tool_types=tool_types,
+               tool_tables={k: v for k, v in tools_tbl.items()
+                            if isinstance(v, dict)},
+               define_map=define_map)
+
+
 def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict:
     """`crodev run`: build, then execute the frozen run phase if present.
 
@@ -315,14 +527,10 @@ def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict
         log_rel = cfg.data["build"]["log"]
         timeout = cfg.data["build"]["timeout_seconds"]
 
-        from crodev.phase import render_command
+        # FINAL text (preprocess contract) — assembly only
         run_cmds = phases["run"]
-        rendered: list[str] = []
-        for raw in run_cmds:
-            if isinstance(raw, list):
-                raw = " ".join(raw)
-            rc = render_command(raw, mapping)
-            rendered.extend(rc if isinstance(rc, list) else [rc])
+        rendered = [" ".join(raw) if isinstance(raw, list) else str(raw)
+                    for raw in run_cmds]
 
         from crodev.config import resolve_sdk_dir as _rsd3
         _run_phase(root=root, phase_name="run", rendered=rendered, tools=tools,

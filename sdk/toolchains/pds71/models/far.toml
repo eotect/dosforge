@@ -1,0 +1,25 @@
+# BASIC PDS 7.1 far-strings model (/Fs).
+# strings live in far memory — total string space limited only by RAM;
+# BC flag /Ff, linked with the *EFR (English Far) stand-alone library.
+id = "far"
+display_name = "BASIC PDS 7.1 Far Strings"
+config_version = "2.0.0"
+toolchain = "pds71"
+
+[abi]
+pointer_width = 16
+return_instruction = "retf"
+extern_call_instruction = "call far"
+stack_cleanup_unit = 2
+notes = "远字符串（/Ff）；字符串空间只受 RAM 限制；独立 exe 用 BCL71EFR.LIB"
+
+[template]
+path = "toolchains/pds71/far/template/hello.bas"
+model_marker = "' MODEL: FAR"
+
+[assets]
+standalone_lib = "{pds_dir}/bcl71efr.lib"
+runtime_lib = "{pds_dir}/brt71efr.lib"
+
+[phase_overrides]
+strings_flag = "/Ff"

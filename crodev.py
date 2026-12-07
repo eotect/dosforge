@@ -62,6 +62,9 @@ def _default_or_frozen(root: Path) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="crodev", description="DOS assembly workbench")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("--dryrun", action="store_true",
+                        help="print the commands that WOULD run, execute "
+                             "nothing (supported by run)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="create a project")
@@ -72,7 +75,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="SDK root (default: <crodev.py directory>/sdk)")
 
     sub.add_parser("build", help="execute the build")
-    sub.add_parser("run", help="build and run")
+    p_run = sub.add_parser("run", help="build and run; or run one tool/phase")
+    p_run.add_argument("target", nargs=argparse.REMAINDER,
+                       help="tool_name [args...] — run a [tools.X] instance; "
+                            "or 'phase:<name>' — run one [build.phases] entry; "
+                            "empty = build + run phase")
     sub.add_parser("clean", help="remove build outputs")
     sub.add_parser("verify", help="validate without building")
 
@@ -104,6 +111,14 @@ def main(argv: list[str] | None = None) -> int:
                    help="print the fully resolved crodev.toml (all "
                         "definitions & phases evaluated; output can "
                         "replace the original file)")
+    p_export = sub.add_parser("export",
+                              help="export the fully expanded config "
+                                   "(load-time evaluation result) to a "
+                                   "new file")
+    p_export.add_argument("file", help="destination .toml path (must not "
+                                       "already exist unless --force)")
+    p_export.add_argument("--force", action="store_true",
+                          help="overwrite the destination if it exists")
 
     args = parser.parse_args(argv)
     root = Path.cwd()
@@ -129,6 +144,12 @@ def main(argv: list[str] | None = None) -> int:
             print(run_resolve(root, kit_root=kit_root))
             return 0
 
+        if args.command == "export":
+            from crodev.cli import run_export
+            kit_root = _kit_root_from(cfg_data, root)
+            run_export(root, args.file, kit_root=kit_root, force=args.force)
+            return 0
+
         if args.command == "build":
             kit_root = _kit_root_from(cfg_data, root)
             result = run_build(root, kit_root=kit_root)
@@ -141,6 +162,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "run":
             kit_root = _kit_root_from(cfg_data, root)
+            if getattr(args, "target", None):
+                from crodev.cli import run_target
+                run_target(root, args.target[0], list(args.target[1:]),
+                           kit_root=kit_root, dryrun=args.dryrun)
+                return 0
+            if args.dryrun:
+                from crodev.cli import run_dryrun
+                run_dryrun(root, kit_root=kit_root)
+                return 0
             result = run_command(root, kit_root=kit_root)
             # builder already printed the build summary; add the run verdict
             if args.json:

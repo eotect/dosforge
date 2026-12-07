@@ -6,6 +6,7 @@ and judges success/failure by sentinel files only (never by exit code).
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import sys
 import time
@@ -14,7 +15,6 @@ from typing import Any
 
 from crodev.config import load_model, load_toolchain, merge_configs, resolve_sdk_dir
 from crodev.errors import CrodevError
-from crodev.phase import render_command
 from crodev.pathpolicy import check_path_policy
 from crodev.sentinel import SentinelSet, judge_sentinels
 from crodev.template import check_model_marker
@@ -523,9 +523,17 @@ def _run_phase(
     tool_tables: dict | None = None,
     define_map: dict | None = None,
     daemon_launch: bool = False,
+    passthrough: bool = False,
+    dryrun: bool = False,
+    direct_argv: bool = False,
 ) -> None:
     """Execute one phase. Native phases run via cmd; DOS phases run the
-    generated sentinel-protocol script inside the configured dosbox."""
+    generated sentinel-protocol script inside the configured dosbox.
+
+    dryrun=True: assemble everything EXACTLY as a real run would (same
+    script text, same launch argv) — print it, execute nothing. One
+    source of truth: dryrun output == real command line."""
+
     tool_types = tool_types or {}
     tool_tables = tool_tables or {}
     define_map = define_map or {}
@@ -547,7 +555,41 @@ def _run_phase(
         # relative paths (cmder\cmder.exe, ..\out\...); sentinel/log
         # writes are build-relative inside the script. d: = sdk root
         # (contract: D:=sdk 根) so d:\tools\... reaches the SDK tools.
-        script = build_dir / f"{phase_name}.bat"
+        # ":" in phase names (run:bc) is illegal in DOS filenames —
+        # the SCRIPT name sanitizes it (log keeps the original name)
+        if direct_argv:
+            # run dos-tool contract (user directive): NO build script,
+            # NO sentinel protocol — the DOS commands go straight onto
+            # the dosbox command line as -c arguments
+            dosbox_tbl = tool_tables.get("dosbox", {})
+            dosbox = str(dosbox_tbl.get("path", tools.get("dosbox", "dosbox")))
+            if not Path(dosbox).is_absolute():
+                real_sdk = resolve_sdk_dir(sdk_dir) if sdk_dir else sdk_dir
+                dosbox = str(_resolve_tool_path(root, real_sdk, dosbox))
+            argv: list[str] = [dosbox]
+            mount_args = dosbox_tbl.get("args", [])
+            if isinstance(mount_args, list) and mount_args:
+                argv.extend(str(mt) for mt in mount_args)
+            elif isinstance(mount_args, str) and mount_args:
+                argv += _split_args(mount_args)
+            else:
+                argv += ["-c", f"mount c {root}",
+                         "-c", f"mount d {sdk_dir}",
+                         "-c", "c:"]
+            for cmd in rendered:
+                toks = cmd if isinstance(cmd, list) else cmd.split(" ")
+                argv += ["-c", " ".join(str(t) for t in toks)]
+            if dryrun:
+                print("dryrun: nothing executed.")
+                print("  launch argv would be:")
+                for t in argv:
+                    print(f"    {t!r}")
+                return
+            # run contract (user directive): NO timeout — the DOS tool
+            # runs as long as it needs
+            subprocess.run(argv, check=False)
+            return
+        script = build_dir / f"{phase_name.replace(':', '_')}.bat"
         build_rel = str(build_dir.relative_to(root)).replace("/", "\\")
         # DOS `start` inside a phase = daemon-launch semantics: the DOSBox
         # machine must KEEP RUNNING (it hosts the detached daemon), so the
@@ -563,7 +605,10 @@ def _run_phase(
             script = None  # no .bat file for daemon launch
         else:
             for cmd in rendered:
-                lines.append(_to_dos_paths(cmd))
+                # list argv (run tool's dosbox -c wrapping): join the
+                # tokens for the script line — DOS re-tokenizes anyway
+                lines.append(_to_dos_paths(cmd) if isinstance(cmd, str)
+                             else _to_dos_paths(" ".join(cmd)))
             lines += [
                 f"type nul > {build_rel}\\{sentinels.ok.name}",
                 "exit 0",
@@ -575,9 +620,8 @@ def _run_phase(
             # directive: mounts are DATA — the args array carries the
             # mount commands with program-injected {sdk_dir}/{work_dir})
             dosbox_tbl = tool_tables.get("dosbox", {})
-            dosbox = dosbox_tbl.get("path", tools.get("dosbox", "dosbox"))
-            rd = render_command(dosbox, define_map)
-            dosbox = str(rd) if not isinstance(rd, list) else str(rd[0])
+            # FINAL text (preprocess expanded [tools.dosbox])
+            dosbox = str(dosbox_tbl.get("path", tools.get("dosbox", "dosbox")))
             if not Path(dosbox).is_absolute():
                 # _resolve_tool_path expects the SDK ROOT (kit_root/sdk),
                 # not the bare kit root — sdk_dir here may be kit_root
@@ -586,11 +630,8 @@ def _run_phase(
             argv = [dosbox]
             mount_args = dosbox_tbl.get("args", [])
             if isinstance(mount_args, list) and mount_args:
-                # the template already carries its own "-c" tokens —
-                # render every element and append AS IS
-                for mt in mount_args:
-                    rm = render_command(str(mt), define_map)
-                    argv.append(str(rm))
+                # FINAL text (preprocess expanded) — append AS IS
+                argv.extend(str(mt) for mt in mount_args)
             elif isinstance(mount_args, str) and mount_args:
                 argv += _split_args(mount_args)
             else:
@@ -614,6 +655,11 @@ def _run_phase(
                 # wait and never kill it (host phases drive it via files).
                 # stdin=DEVNULL: the box must not die when the parent's
                 # stdin pipe closes.
+                if dryrun:
+                    print("dryrun: nothing executed (daemon launch).")
+                    print(f"  launch argv would be:")
+                    print(f"    {' '.join(str(a) for a in argv)}")
+                    return
                 subprocess.Popen(argv, cwd=str(root),
                                  stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL,
@@ -622,6 +668,14 @@ def _run_phase(
                 time.sleep(2.0)
                 return
             argv += ["-c", f"{build_rel}\\{script.name}"]
+            if dryrun:
+                print("dryrun: nothing executed.")
+                print("  script would be:")
+                for ln in lines:
+                    print(f"    | {ln}")
+                print("  launch argv would be:")
+                print(f"    {' '.join(str(a) for a in argv)}")
+                return
             try:
                 subprocess.run(argv, timeout=timeout, check=False)
             except subprocess.TimeoutExpired:
@@ -634,10 +688,11 @@ def _run_phase(
                 ) from None
         finally:
             if not daemon_launch and script is not None:
-                try:
-                    script.unlink()
-                except OSError:
-                    pass
+                if not os.environ.get("CRODEV_KEEP_SCRIPT"):
+                    try:
+                        script.unlink()
+                    except OSError:
+                        pass
     else:
         # Host-side execution (mock dosbox .bat or native).
         # Host fakes receive the tool-level dosbox options too ([tools].
@@ -649,21 +704,30 @@ def _run_phase(
             if args_str:
                 extra = _split_args(args_str)
         for cmd in rendered:
-            if isinstance(cmd, list):
-                cmd = " ".join(cmd)
-            cmd = _to_dos_paths(cmd)
-            # shell=True needs a STRING on Windows: passing a list makes
-            # list2cmdline re-quote it and cmd /c mangles nested quotes.
-            # dosbox_args belong AFTER the dosbox executable (first token).
-            run_cmd = cmd
+            # EVERY host command runs as LIST argv (shell=False): the
+            # CRT (list2cmdline) quotes space-containing elements and
+            # the target's CRT strips them — no shell tokenization, no
+            # hand-rolled -c quoting (the old fold point is GONE).
+            if isinstance(cmd, str):
+                cmd = cmd.split(" ") if cmd else []
+            cmd = [_to_dos_paths(t) for t in cmd]
+            run_cmd: list[str] = list(cmd)
             if extra:
-                first, sep, tail = cmd.partition(" ")
-                run_cmd = f"{first} {' '.join(extra)}{sep}{tail}" if sep else \
-                    f"{first} {' '.join(extra)}"
+                run_cmd = run_cmd[:1] + extra + run_cmd[1:]
+            if dryrun:
+                print("dryrun: nothing executed.")
+                print("  would run (argv):")
+                for t in run_cmd:
+                    print(f"    {t!r}")
+                return
             try:
                 result = subprocess.run(
-                    run_cmd, shell=True, timeout=timeout, check=False, cwd=root,
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    run_cmd, shell=False, timeout=timeout, check=False,
+                    cwd=root,
+                    capture_output=not passthrough,
+                    text=not passthrough,
+                    encoding=None if passthrough else "utf-8",
+                    errors=None if passthrough else "replace",
                 )
             except subprocess.TimeoutExpired:
                 # §6.3: the dosbox (host fake included) exceeding the
@@ -678,6 +742,13 @@ def _run_phase(
             # host fake get build.ok/build.err sentinels; native phases
             # abort the build with a CRODEV error naming the log (§12)
             if result.returncode == 0 and is_host_fake:
+                (build_dir / "build.ok").write_text("", encoding="utf-8")
+            elif result.returncode == 0 and (
+                    "-c" in (cmd if isinstance(cmd, list) else cmd.split(" "))):
+                # a windows-classified command carrying -c pairs is a
+                # dos-semantics call through a host fake (tool-reference
+                # expansion): the fake itself writes no sentinel — the
+                # builder writes build.ok on success (mock-kit contract)
                 (build_dir / "build.ok").write_text("", encoding="utf-8")
             elif result.returncode != 0:
                 if is_host_fake:
@@ -743,12 +814,20 @@ def resolve_config(root, kit_root=None):
                   if isinstance(v, str)}
     build_defines = cfg_data.get("build", {}).get("defines", {})
     random_cache: dict[str, str] = {}
-    define_map = expand_defines({**cfg_data.get("sources", {}),
-                                 **program_defs,
+    # evaluation order = the DEPENDENCY order of the config (preprocess
+    # contract: one pass, everything final — later values may only
+    # reference earlier ones):
+    #   1. program-detected + [path]/[tools]/[model]/[build] scalars
+    #      ({entry}/{obj_dir}/{output} land here)
+    #   2. [sources] lists ({entry} refs — the user's file manifest)
+    #   3. [build.defines] (may compose: bas_objects = $BUILD(
+    #      {bas_sources},...), link_files = "{bas_objects},{output}...")
+    define_map = expand_defines({**program_defs,
                                  **tools_scalars,
                                  **implicit_defs,
                                  **model_strs,
                                  **build_strs,
+                                 **cfg_data.get("sources", {}),
                                  **(build_defines if isinstance(build_defines, dict) else {}),
                                  **tools_strs,
                                  **cfg_data.get("define", {})},
@@ -759,16 +838,77 @@ def resolve_config(root, kit_root=None):
     frozen_phases = (_nested(cfg_data, "build", "phases")
                      or _nested(cfg_data, "model", "phases")
                      or _nested(cfg_data, "model", "phase")) or {}
+    # [tools.X] tables join the preprocess FIRST (user directive: a
+    # bare "dosbox"/"bc" token in a command is a TOOL REFERENCE — it
+    # expands to [X.path, *X.args] (args appended when present, omitted
+    # when not). The tables must be final before phase commands are.
+    from crodev.phase import evaluate as _eval_tbl
+    tool_tables: dict[str, dict] = {}
+    for _tn, _tbl in cfg_data.get("tools", {}).items():
+        if not isinstance(_tbl, dict):
+            continue
+        for _fk in ("path", "args"):
+            if _fk not in _tbl:
+                continue
+            _tbl[_fk] = _eval_tbl(_tbl[_fk], define_map, random_cache)
+        tool_tables[_tn] = _tbl
+
+    def _expand_tool_ref(cmd_tokens: list) -> list:
+        # first token = tool reference? expand to path + args (once;
+        # the path itself never collides with a tool KEY)
+        if not cmd_tokens:
+            return cmd_tokens
+        head = cmd_tokens[0]
+        tbl = tool_tables.get(head) if isinstance(head, str) else None
+        if tbl is None:
+            return cmd_tokens
+        out = [tbl.get("path", head)]
+        a = tbl.get("args", [])
+        out += [str(x) for x in a] if isinstance(a, list) else (
+            _split_args(a) if isinstance(a, str) and a else [])
+        return out + list(cmd_tokens[1:])
+
     resolved_phases: dict[str, list[list[str]]] = {}
     for name, cmds in frozen_phases.items():
         if not isinstance(cmds, list):
             cmds = [cmds]
         out_cmds: list[list[str]] = []
         for cmd in cmds:
-            out_cmds.extend(
-                _evaluate_phase_cmd(cmd, eval_map, random_cache))
+            expanded = _evaluate_phase_cmd(cmd, eval_map, random_cache)
+            for tokens in expanded:
+                out_cmds.append(_expand_tool_ref(tokens))
         resolved_phases[name] = out_cmds
     return cfg_data, define_map, resolved_phases
+
+
+def load_expanded(root, kit_root=None):
+    """LOAD-TIME contract (user directive): crodev.toml content is
+    FULLY expanded before any action (build/run) executes. Returns
+    everything the executor needs — the executor sees only final text:
+
+      cfg            ProjectConfig (raw, for schema/meta access)
+      cfg_data       raw dict (schema/meta)
+      define_map     every {ref} final (definitions, sources, tools)
+      mapping        define_map + build mapping (obj_dir/output/...)
+      phases         name -> resolved token-list commands
+      tools          [tools] table (tables = tool instances)
+      model          loaded model
+      sdk_dir        resolved sdk root
+    """
+    cfg_data, define_map, phases = resolve_config(root, kit_root)
+    from crodev.config import load_model as _lm, load_project as _lp
+    cfg = _lp(root)
+    # kit_root resolution belongs to ONE place (resolve_config): reuse
+    # its effective kit — do NOT re-resolve here (sdk/sdk double-join)
+    kit = cfg_data.get("kit_root") or kit_root
+    kit_abs = Path(kit) if Path(kit).is_absolute() else (root / kit)
+    model = _lm(kit_abs, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
+    tools = dict(cfg_data.get("tools", {})) or _nested(cfg_data, "toolchain", "tools")
+    mapping = {**define_map,
+               **_build_mapping(cfg_data, model, define_map=define_map)}
+    return {"cfg": cfg, "cfg_data": cfg_data, "define_map": define_map,
+            "mapping": mapping, "phases": phases, "tools": tools,
+            "model": model, "sdk_dir": resolve_sdk_dir(kit_abs)}
 
 
 def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
@@ -907,18 +1047,11 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # must agree on a single generated name (load-time evaluation now
     # generates them, so the cache is shared with phase evaluation)
     random_cache: dict[str, str] = {}
-    # [sources] joins the evaluation chain (user directive: lists live
-    # there; asm_objects = "$BUILD({asm_sources},...)" references them)
-    define_map = expand_defines({**cfg_data.get("sources", {}),
-                                 **program_defs,
-                                 **tools_scalars,
-                                 **implicit_defs,
-                                 **model_strs,
-                                 **build_strs,
-                                 **(build_defines if isinstance(build_defines, dict) else {}),
-                                 **tools_strs,
-                                 **cfg_data.get("define", {})},
-                                random_cache=random_cache)
+    # PREPROCESS (the ONLY expansion step — user directive): reuse
+    # resolve_config's load-time evaluation; the executor below never
+    # evaluates anything, it only assembles final text
+    _, define_map, resolved_phases = resolve_config(root, kit_root)
+    random_cache = {}  # {xxx} finalized inside resolve_config
     # every placeholder in every phase command must resolve from the
     # definition namespace BEFORE anything runs (runnability check,
     # user directive: parse crodev.toml, decide whether it carries
@@ -1019,31 +1152,12 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             except ValueError:
                 pass
         dos_defs[k] = v
-    # LOAD-TIME evaluation of phases (user directive: everything —
-    # {name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH — resolves here;
-    # render_command later does PURE text substitution). A phase
-    # command is evaluated as a whole STRING first ({#repeat} expands
-    # one command into several), then split into tokens.
-    phase_argv_expanded = frozen_phases
-    if frozen_phases:
-        from crodev.phase import evaluate as _eval
-
-        # full mapping for evaluation: definitions + contract values
-        # (entry/output/obj_dir/... — all finalize at load time)
-        eval_map = {**define_map,
-                    **_build_mapping(cfg_data, model, define_map=define_map)}
-
-        phase_argv_expanded = {
-            name: [tc for cmd in cmds
-                   for tc in _evaluate_phase_cmd(cmd, eval_map, random_cache)]
-            for name, cmds in frozen_phases.items()
-        }
-
-        phase_argv_expanded = {
-            name: [tc for cmd in cmds
-                   for tc in _evaluate_phase_cmd(cmd, eval_map, random_cache)]
-            for name, cmds in frozen_phases.items()
-        }
+    # PREPROCESS output (the ONLY expansion — user directive):
+    # resolved_phases from resolve_config carries every phase command
+    # fully evaluated ({name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH).
+    # The executor below NEVER evaluates — it only assembles final
+    # text into scripts. No frozen phases -> empty expansion.
+    phase_argv_expanded = resolved_phases
 
     tools = dict(project_tools) if project_tools else dict(toolchain.get("tools", {}))
     merge_configs(toolchain, model)  # kit-side sanity only (CFG-007 w/o frozen)
@@ -1122,8 +1236,18 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         first_tok = (str(expanded_cmd_list[0][0])
                      if expanded_cmd_list and expanded_cmd_list[0] else "")
         if tool_types:
-            # table-driven classification (new [tools.X].type layout)
+            # table-driven classification (new [tools.X].type layout).
+            # Tool-reference expansion (preprocess) replaced the bare
+            # toolname with its PATH — reverse-lookup: first_tok equals
+            # [tools.X].path (or its basename) -> use X's type
             tool_type = tool_types.get(first_tok)
+            if tool_type is None and tool_tables:
+                for _tn, _tbl in tool_tables.items():
+                    _p = str(_tbl.get("path", ""))
+                    if _p and (first_tok == _p
+                               or Path(first_tok).name == Path(_p).name):
+                        tool_type = _tbl.get("type", "windows")
+                        break
             if tool_type is None and first_tok in BUILTIN_TOOLS:
                 # builder-builtin tools (write_file, cmder_ctrl) are
                 # always available — no [tools.X] declaration needed
@@ -1224,31 +1348,13 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                     raw_name = str(rest[0]) if rest else ""
                     # the file NAME may reference definitions/sources
                     # ({link_rsp}) — render through dos_mapping like the
-                    # line content
-                    def _render_stable(text):
-                        # iterate until stable (max 5): a definition's
-                        # VALUE may itself reference another or carry a
-                        # macro ({link_rsp} -> "{out_dir}/link.rsp";
-                        # {c_objects} -> "$BUILD(...)")
-                        cur = text
-                        for _ in range(5):
-                            nxt = render_command(cur, dos_mapping)
-                            nxt = nxt if isinstance(nxt, str) else " ".join(nxt)
-                            if nxt == cur:
-                                break
-                            cur = nxt
-                        return cur
-
-                    rn = _render_stable(raw_name)
-                    rn = rn if isinstance(rn, str) else " ".join(rn)
-                    name = _expand_random_template(rn, random_cache)
+                    # write_file args are FINAL text (preprocess
+                    # contract): no evaluation here — only the \\n
+                    # escape normalization (mechanical) below
+                    name = str(raw_name)
                     lines_out = []
                     for tok in rest[1:]:
-                        # dos_mapping (not bare define_map): contract
-                        # values ({entry}/{output}/...) and definitions
-                        # both resolve, in their DOS-side forms; iterate
-                        # until stable for nested references and macros
-                        r = _render_stable(str(tok))
+                        r = str(tok)
                         lines_out.extend(r if isinstance(r, list) else [r])
                     # content conversion is the AUTHOR's decision
                     # (DOSPATH(...) macro) — write_file only controls the
@@ -1272,29 +1378,23 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 # MULTI-COMMAND form (user directive): every further argv
                 # element is one command, and \\n INSIDE an element splits
                 # more commands — all lines go into input.txt (the daemon
-                # executes them line by line). Each line gets definition
-                # expansion, DOS slash form, and {xxx} random rendering.
+                # executes them line by line). Tokens are FINAL text
+                # (preprocess contract) — only mechanical transforms:
+                # the \n escape normalization + DOS slash form.
                 cmd_lines: list[str] = []
                 for tok in op_tokens[2:]:
-                    r = render_command(str(tok), dos_mapping)
-                    r = r if isinstance(r, str) else " ".join(r)
+                    r = str(tok)
                     # accept BOTH escape forms (user directive): TOML
-                    # "\n" is a real newline, "\\\\n" is the literal
+                    # "\n" is a real newline, "\\n" is the literal
                     # backslash-n pair — normalize then split once
-                    for part in r.replace("\\n", "\n").split("\n"):
-                        part = _to_dos_paths(part)
-                        part = _expand_random_template(part, random_cache)
-                        cmd_lines.append(part)
-                arg = "\n".join(cmd_lines)
-                if op == "send":
+                    for part in r.replace("\n", "\n").split("\n"):
+                        cmd_lines.append(_to_dos_paths(part))
                     # send marker: "." prefix per line — the daemon runs
                     # these WITHOUT output redirection (console only)
                     arg = "\n".join("." + ln for ln in cmd_lines)
-                # two-pass render for nested definition references
-                # ({link_rsp} whose value is "{out_dir}/link.rsp" etc.)
-                arg = render_command(arg, dos_mapping)
-                arg = arg if isinstance(arg, str) else " ".join(arg)
-                # daemon runs with CWD = project root and writes IPC files
+                # arg is FINAL text (preprocess contract) — no
+                # re-evaluation; daemon runs with CWD = project root
+                # and writes IPC files
                 # under <CWD>/cmder (cmder.c STATE_FILE = "cmder\state.txt")
                 ipc_dir = root / "cmder"
                 log_path = root / log_rel
@@ -1333,25 +1433,27 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 # commands get QUOTED so '&&' survives cmd parsing
                 rendered = []
                 for raw in cmd_list:
+                    # tokens are FINAL text (load-time contract): no
+                    # re-evaluation here, only assembly + DOS form
                     out_tokens: list[str] = []
                     i = 0
                     while i < len(raw):
                         tok = raw[i]
                         if tok == "-c" and i + 1 < len(raw):
-                            inner = render_command(raw[i + 1], dos_mapping)
+                            inner = raw[i + 1]
                             inner_list = (inner if isinstance(inner, list)
                                           else [inner])
                             for ic in inner_list:
-                                # DOS path form for inner commands too:
-                                # cmd's copy chokes on forward slashes
-                                out_tokens += ["-c", f'"{_to_dos_paths(ic)}"']
+                                # DOS path form for inner commands too;
+                                # NO manual quoting — list argv lets the
+                                # CRT handle space-containing elements
+                                out_tokens += ["-c", _to_dos_paths(ic)]
                             i += 2
                         else:
-                            rt = render_command(tok, dos_mapping)
-                            out_tokens.extend(rt if isinstance(rt, list)
-                                              else [rt])
+                            out_tokens.extend(inner if isinstance((inner := tok), list)
+                                              else [inner])
                             i += 1
-                    rendered.append(" ".join(out_tokens))
+                    rendered.append(out_tokens)  # TOKEN LIST (no join)
             else:
                 # real DOSBox: the builder itself launches DOSBox (§6.3),
                 # so ONLY the inner -c commands go into the script — never
@@ -1359,34 +1461,33 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 # serious error)
                 rendered = []
                 for raw in cmd_list:
+                    # tokens are FINAL text (preprocess contract): no
+                    # re-evaluation — only assembly + DOS slash form.
+                    # The tool-reference expansion put the mount pairs
+                    # in the command ([dosbox.path, "-c", "mount ...",
+                    # ..., "-c", <dos cmd>]): mount pairs are HOST
+                    # arguments (the builder's launch below already
+                    # carries [tools.dosbox].args) — they do NOT go
+                    # into the DOS script; only real DOS commands do.
                     rest = list(raw[1:])  # skip the dosbox token
                     i = 0
                     while i < len(rest):
                         tok = rest[i]
                         if tok == "-c" and i + 1 < len(rest):
-                            inner = render_command(rest[i + 1], dos_mapping)
+                            inner = rest[i + 1]
                             inner_list = (inner if isinstance(inner, list)
                                           else [inner])
-                            # DOS path FORM normalization (slash
-                            # direction only — no absolute conversion)
-                            rendered.extend(
-                                _to_dos_paths(ic) for ic in inner_list)
+                            for ic in inner_list:
+                                if str(ic).lstrip().lower().startswith(
+                                        "mount "):
+                                    continue  # host arg — not a DOS command
+                                rendered.extend([_to_dos_paths(ic)])
                             i += 2
                         else:
-                            rt = render_command(tok, dos_mapping)
-                            rt_list = rt if isinstance(rt, list) else [rt]
+                            tok_list = tok if isinstance(tok, list) else [tok]
                             rendered.extend(
-                                _to_dos_paths(t) for t in rt_list)
+                                _to_dos_paths(t) for t in tok_list)
                             i += 1
-                # second render pass: a definition's VALUE may itself
-                # reference another ({link_rsp} -> "{out_dir}/link.rsp")
-                rendered = [render_command(c, dos_mapping) for c in rendered]
-                rendered = [c if isinstance(c, str) else " ".join(c)
-                            for c in rendered]
-                # {xxx} random templates in rendered commands resolve
-                # here (same cache as write_file -> one shared name)
-                rendered = [_expand_random_template(c, random_cache)
-                            for c in rendered]
                 # daemon = a DOS tool that runs LONG (blocking the script
                 # until dos_exit): the toolchain's own exe path appearing
                 # in the rendered script lines (slash-normalized), or an
@@ -1421,64 +1522,38 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 p = tbl.get("path")
                 if isinstance(p, str) and p:
                     tool_names.add(Path(p.split(" ", 1)[0]).name.lower())
-            groups: list[str] = []
+            # TOKEN-LIST groups (host branch runs them as list argv —
+            # no shell tokenization, no -c quoting anywhere)
+            groups: list[list[str]] = []
             current: list[str] = []
             for raw in cmd_list:
-                # raw is a list of argv tokens (e.g., ['tool', 'arg1', 'arg2'])
-                # Convert to space-separated string for placeholder rendering
-                raw_str = " ".join(raw)
-                rc = render_command(raw_str, dos_mapping)
-                pieces = rc if isinstance(rc, list) else [rc]
+                # raw is a list of FINAL argv tokens (preprocess
+                # contract) — no re-evaluation, just assembly
                 first_tok = raw[0] if raw else ""
-                rendered_first = Path(first_tok).name.lower()
+                rendered_first = Path(str(first_tok)).name.lower()
                 is_command_line = (len(raw) > 1 and rendered_first in tool_names)
                 if is_command_line:
                     if current:
-                        groups.append(" ".join(current))
+                        groups.append(current)
                         current = []
-                    groups.extend(pieces)
+                    groups.append([str(t) for t in raw])
                 else:
-                    current.extend(pieces)
+                    current.extend(str(t) for t in raw)
             if current:
-                groups.append(" ".join(current))
+                groups.append(current)
             rendered = groups
-            # "-c <inner>" pairs survive cmd's argument splitting ONLY
-            # quoted (the inner command has spaces); quote them here for
-            # the host-shell execution path (host fakes + native tools)
-            quoted: list[str] = []
-            for element in rendered:
-                toks = element.split(" ")
-                out_toks: list[str] = []
-                i = 0
-                while i < len(toks):
-                    t = toks[i]
-                    if t == "-c":
-                        # collect until the next bare "-c" token: the
-                        # whole chunk is ONE inner command — quote it so
-                        # cmd's argument splitting can't tear it apart
-                        j = i + 1
-                        chunk: list[str] = []
-                        while j < len(toks) and toks[j] != "-c":
-                            chunk.append(toks[j])
-                            j += 1
-                        out_toks += ["-c", '"' + " ".join(chunk) + '"']
-                        i = j
-                    else:
-                        out_toks.append(t)
-                        i += 1
-                quoted.append(" ".join(out_toks))
-            rendered = quoted
         # resolve EVERY command's executable to an absolute path ([tools]
         # paths are sdk-root-relative; the precheck guarantees existence).
         # DOS phases keep DOS-view paths (d:\tools\...): the exe runs
         # INSIDE the box where the sdk-relative form is already correct,
         # and a host absolute path is meaningless there.
-        resolved_elements: list[str] = []
+        resolved_elements: list[list[str]] = []
         for element in rendered:
+            toks = element if isinstance(element, list) else element.split(" ")
             if is_dos and not _dosbox_is_host_fake(root, sdk_dir, tools):
-                resolved_elements.append(element)
+                resolved_elements.append([str(t) for t in toks])
                 continue
-            exe = element.split(" ", 1)[0]
+            exe = str(toks[0]) if toks else ""
             tok_path = Path(exe)
             if not tok_path.is_absolute():
                 # barename first: the definition namespace may give the
@@ -1488,9 +1563,8 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 if rp is None or not rp.is_file():
                     rp = _resolve_tool_path(root, sdk_dir, exe)
                 if rp is not None and rp.is_file():
-                    rest = element[len(exe):]
-                    element = str(rp) + rest
-            resolved_elements.append(element)
+                    toks = [str(rp)] + [str(t) for t in toks[1:]]
+            resolved_elements.append([str(t) for t in toks])
         rendered = resolved_elements
         phases_run.append(phase_name)
         # Ensure the output directory exists before ANY phase runs — DOS

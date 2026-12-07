@@ -74,6 +74,13 @@ def run_init(
     # path/args + scalar definitions), [build] with phases, defines from
     # the kit, [sources] empty for the user to grow. No config_hash —
     # the user owns crodev.toml after init.
+    # entry/stub names come from the toolchain's [skeleton] section
+    # (asm entry file, C stub file) — tools without an asm entry (qb71)
+    # declare their own
+    skeleton = dict(tc.get("skeleton", {}))
+    entry_name = skeleton.get("entry", "asm_main.asm")
+    stub_name = skeleton.get("stub", "main.c")
+
     def _dos_ref(rel: str) -> str:
         """sdk-root-relative path -> {dos_sdk_path}/<rel> definition;
         kit-absolute paths pass through verbatim."""
@@ -114,13 +121,14 @@ def run_init(
             "config_version": m.get("config_version", "1.0.0"),
             # assets as DEFINITIONS verbatim (sdk-root-relative) —
             # the build's dos_defs maps them to d:\ DOS form via the
-            # sdk-candidate check
-            "start_obj": assets.get("start_obj", ""),
-            "runtime_lib": assets.get("runtime_lib", ""),
+            # sdk-candidate check. Seed the model's FULL assets table
+            # (toolchains differ: start_obj/runtime_lib for TC,
+            # standalone_lib/runtime_lib for QB) — no hardcoded keys.
+            **{k: v for k, v in assets.items() if isinstance(v, str)},
         },
         "build": {
-            "entry": "asm_main.asm",
-            "main": "main.c",
+            "entry": entry_name,
+            "main": stub_name,
             "obj_dir": "build",
             "out_dir": "out",
             "output": "{out_dir}/app.exe",
@@ -133,9 +141,13 @@ def run_init(
             "phases": frozen_phases,
         },
         # user-editable source lists (§7.3 ext): {name}/{+name}/{#name}
-        # placeholders resolve these at load time; grow by appending files
-        "sources": {"asm_sources": ["{entry}"], "c_sources": ["{main}"],
-                    "extra_libs": []},
+        # placeholders resolve these at load time; grow by appending files.
+        # The KEYS must match what [build.phases] references — toolchains
+        # declare them in [skeleton].sources (TC: asm_sources/c_sources;
+        # QB: bas_sources), each seeded with a single {entry} reference.
+        "sources": {k: ["{entry}"] for k in
+                    skeleton.get("sources",
+                                 ["asm_sources", "c_sources", "extra_libs"])},
     }
 
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
@@ -153,9 +165,10 @@ def run_init(
     toml_text = toml_text.replace("[sources]", banner + "\n[sources]", 1)
     toml_path.write_text(toml_text, encoding="utf-8", newline="\n")
 
-    # copy the template as the entry asm (§5.2 skeleton); sdk-root-relative
+    # copy the template as the entry source (§5.2 skeleton); the entry
+    # FILENAME comes from [build].entry (asm_main.asm / hello.bas / …)
     template_src = resolve_sdk_dir(kit_root) / m["template"]["path"]
-    template_dst = project_dir / "asm_main.asm"
+    template_dst = project_dir / entry_name
     if template_src.is_file():
         shutil.copy2(template_src, template_dst)
     else:
@@ -164,9 +177,9 @@ def run_init(
     # copy the C-side launch stub source (§8.1) when the toolchain ships
     # one — the seeded [sources].c_sources references {main}
     sdk_dir = resolve_sdk_dir(kit_root)
-    stub_src = sdk_dir / "tools" / toolchain / "main.c"
+    stub_src = sdk_dir / "tools" / toolchain / stub_name
     if stub_src.is_file():
-        shutil.copy2(stub_src, project_dir / "main.c")
+        shutil.copy2(stub_src, project_dir / stub_name)
 
     # build/, out/ are NOT created here: they are defined in crodev.toml
     # ([build].obj_dir / out paths) and created on demand at build time.

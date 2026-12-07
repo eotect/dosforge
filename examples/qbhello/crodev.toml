@@ -1,0 +1,99 @@
+schema_version = "2.0"
+kit_root = "F:/files/workspace/projects/crodev/sdk"
+
+[project]
+name = "qbhello"
+description = ""
+tool_version = "0.1.0"
+
+[path]
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[path.default]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[path.dos]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[toolchain]
+id = "pds71"
+config_version = "2.0.0"
+
+[tools]
+dosbox_dir = "tools/dosbox-x"
+pds_dir = "{dos_sdk_path}/tools/pds71"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
+
+[tools.devel]
+path = "$DOSPATH(set PATH={pds_dir};%PATH%)"
+type = "dos"
+
+[tools.bc]
+path = "{pds_dir}/bc.exe"
+type = "dos"
+
+[tools.link]
+path = "{pds_dir}/link.exe"
+type = "dos"
+
+[tools.lib]
+path = "{pds_dir}/lib.exe"
+type = "dos"
+
+[tools.qbx]
+path = "{pds_dir}/qbx.exe"
+type = "dos"
+
+[model]
+id = "near"
+config_version = "2.0.0"
+standalone_lib = "{pds_dir}/bcl71enr.lib"
+runtime_lib = "{pds_dir}/brt71enr.lib"
+
+[build]
+entry = "hello.bas"
+main = "main.c"
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/app.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+bc_cmd = "{bc} /O /Fs /FPi"
+link_cmd = "{link}"
+bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\.bas$/,.obj)"
+link_files = "{bas_objects},{output},,{standalone_lib}"
+strings_flag = "/Fs"
+
+[build.hooks]
+pre_build = ""
+post_build = ""
+
+[build.phases]
+compile = [["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\{item_stem}.obj;"]]
+link = [["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"], ["dosbox", "-c", "{link_cmd} @{obj_dir}/link{xxx}.rsp"]]
+
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#asm_sources} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {asm_sources}/{c_objs} 空格连接；{+name} '+' 连接（tlink 目标列表）
+#   例：[sources] asm_sources = ["a.asm", "b.asm"] 后在 [model.phases]
+#   的 assemble 改用 {#asm_sources}，link 里插入 {+asm_objs}
+
+[sources]
+bas_sources = ["{entry}"]

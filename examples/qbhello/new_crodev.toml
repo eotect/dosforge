@@ -1,0 +1,90 @@
+schema_version = "2.0"
+
+kit_root = "F:/files/workspace/projects/crodev/sdk"
+
+[project]
+name = "qbhello"
+description = ""
+tool_version = "0.1.0"
+
+[path]
+dos_sdk_drive = "d"
+dos_sdk_path = "d:/"
+dos_work_drive = "c"
+[path.default]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[path.dos]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+
+[toolchain]
+id = "pds71"
+config_version = "2.0.0"
+
+[tools]
+dosbox_dir = "tools/dosbox-x"
+pds_dir = "d://tools/pds71"
+[tools.dosbox]
+path = "tools/dosbox-x/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount d F:\\files\\workspace\\projects\\crodev\\sdk", "-c", "mount c D:\\myplace\\workspace\\projects\\crodev\\examples\\qbhello", "-c", "c:"]
+
+[tools.bc]
+path = "d://tools/pds71/bc.exe"
+type = "dos"
+
+[tools.link]
+path = "d://tools/pds71/link.exe"
+type = "dos"
+
+[tools.lib]
+path = "d://tools/pds71/lib.exe"
+type = "dos"
+
+[tools.qbx]
+path = "d://tools/pds71/qbx.exe"
+type = "dos"
+
+
+[model]
+id = "near"
+config_version = "2.0.0"
+standalone_lib = "d://tools/pds71/bcl71enr.lib"
+runtime_lib = "d://tools/pds71/brt71enr.lib"
+
+[sources]
+bas_sources = ["hello.bas"]
+
+[build]
+entry = "hello.bas"
+main = "main.c"
+obj_dir = "build"
+out_dir = "out"
+output = "out/app.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+bc_cmd = "d://tools/pds71/bc.exe /O /Fs /FPi"
+link_cmd = "d://tools/pds71/link.exe"
+bas_objects = "build/hello.obj"
+link_files = "build/hello.obj,out/app.exe,,d://tools/pds71/bcl71enr.lib"
+strings_flag = "/Fs"
+
+[build.hooks]
+pre_build = ""
+post_build = ""
+
+[build.phases]
+compile = [["dosbox", "-c", "d://tools/pds71/bc.exe /O /Fs /FPi hello.bas build\\hello.obj;"]]
+link = [["write_file", "--dos", "--ansi", "build/link6ef.rsp", "build\\hello.obj,out\\app.exe,,d:\\tools\\pds71\\bcl71enr.lib"], ["dosbox", "-c", "d://tools/pds71/link.exe @build/link6ef.rsp"]]

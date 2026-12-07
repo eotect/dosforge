@@ -80,5 +80,11 @@ asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
 c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
 link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
+# init 播种的骨架文件名（缺省形态；sources 键名与 [phases] 引用一致）
+[skeleton]
+entry = "asm_main.asm"
+stub = "main.c"
+sources = ["asm_sources", "c_sources", "extra_libs"]
+
 [model_discovery]
 models_dir = "toolchains/tc201/models"
