@@ -49,48 +49,15 @@ def expand_sources(sources: dict, obj_dir: str = "build") -> dict[str, list[str]
     return out
 
 
-def expand_defines(defines: dict, file: str = "crodev.toml [define]") -> dict[str, str]:
-    """Expand definition variables — ONE PASS, top-down (user directive):
-    tables are merged in file order (later tables override earlier ones),
-    and each value expands references to ALREADY-RESOLVED definitions
-    only. Substitution happens once; results are never re-parsed.
-    Forward references and cycles are impossible by construction — a
-    value referencing a later/undefined name keeps the {name} literal
-    (runnability check reports it before anything runs).
-
-    $DOSPATH(...) macro: after expansion, a value wrapped in
-    $DOSPATH(...) gets its content converted to DOS path form
-    (backslashes, folded).
-    """
-    from crodev.phase import PLACEHOLDER_RE
-
-    pending = {k: (v if isinstance(v, list) else str(v))
-               for k, v in (defines or {}).items()
-               if isinstance(v, (str, list))}
-    resolved: dict[str, str] = {}
-
-    def apply_dospath(value: str) -> str:
-        if value.startswith("$DOSPATH(") and value.endswith(")"):
-            inner = value[len("$DOSPATH("):-1]
-            inner = inner.replace("/", "\\")
-            while "\\\\" in inner:
-                inner = inner.replace("\\\\", "\\")
-            return inner
-        return value
-
-    for name, value in pending.items():  # top-down, in file order
-        if isinstance(value, list):
-            # list definitions pass through verbatim — element-level
-            # definition references resolve at render time ({+x:ext}
-            # and {#x} handle their items against the full mapping)
-            resolved[name] = value
-            continue
-        # single-pass substitution: only ALREADY-resolved names expand;
-        # the substituted text is NOT re-parsed (one-shot semantics)
-        value = PLACEHOLDER_RE.sub(
-            lambda mm: resolved.get(mm.group(3), mm.group(0)), value)
-        resolved[name] = apply_dospath(value)
-    return resolved
+def expand_defines(defines: dict, file: str = "crodev.toml",
+                   random_cache: dict | None = None) -> dict:
+    """Expand ALL definition tables at LOAD TIME (user directive:
+    everything — {name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH —
+    resolves here, in file order, one pass; results are final).
+    Delegates to phase.expand_defines; phases evaluate separately with
+    the same engine."""
+    from crodev.phase import expand_defines as _expand
+    return _expand(defines, file=file, random_cache=random_cache)
 
 
 def sha256_file(p: Path) -> str:
@@ -379,6 +346,56 @@ def _split_args(cmdline: str) -> list[str]:
         return cmdline.split()
 
 
+
+def _evaluate_phase_cmd(cmd, eval_map: dict, random_cache: dict) -> list:
+    """Evaluate ONE phase command at load time (user directive: all
+    expansion — {name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH — happens
+    here; render_command later does pure text substitution).
+
+    Returns a list of TOKEN-LIST commands (a {#repeat} yields several).
+    dosbox argv style (["dosbox", "-c", "<dos cmd>", ...]): evaluate PER
+    TOKEN and keep the token shape — joining and re-splitting would
+    shred the -c inner command (which contains spaces) into separate
+    "commands".
+    """
+    from crodev.phase import evaluate as _eval
+
+    if isinstance(cmd, list) and any(t == "-c" for t in cmd):
+        out: list[list] = [[]]
+        for tok in cmd:
+            ev = (_eval(tok, eval_map, random_cache)
+                  if isinstance(tok, str) else tok)
+            # a {#repeat} in a -c token fans out into several -c
+            # arguments; the "-c" that introduced this token is ALREADY
+            # in the list (do not duplicate it)
+            if isinstance(ev, list):
+                out[-1].pop()  # the pending "-c"
+                for item in ev:
+                    out[-1] += ["-c", str(item)]
+            else:
+                out[-1].append(ev)
+        return out
+    if isinstance(cmd, list):
+        if any(isinstance(t, str) and "{#" in t for t in cmd):
+            # repeat needs WHOLE-COMMAND expansion (one command per
+            # item) — join, evaluate, re-split each result
+            joined = " ".join(str(t) for t in cmd)
+            ev = _eval(joined, eval_map, random_cache)
+            ev = ev if isinstance(ev, list) else [ev]
+            return [_split_args(c) for c in ev]
+        # plain token list: evaluate per token (joining would lose
+        # quoted-group tokens like "copy /b ..."); a token evaluating
+        # to a LIST joins with spaces (one token slot)
+        toks = []
+        for t in cmd:
+            ev = (_eval(t, eval_map, random_cache)
+                  if isinstance(t, str) else t)
+            toks.append(" ".join(ev) if isinstance(ev, list) else ev)
+        return [toks]
+    ev = _eval(cmd, eval_map, random_cache)
+    ev = ev if isinstance(ev, list) else [ev]
+    return [_split_args(c) for c in ev]
+
 def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
     """A .bat dosbox is a host-side fake (mock-kit test contract): it runs
     the generated script directly on the host, so paths stay host-style."""
@@ -656,6 +673,85 @@ def _run_phase(
                     hint="inspect the build log printed above or at this path")
 
 
+def resolve_config(root, kit_root=None):
+    """Fully resolve a project's configuration at LOAD TIME (user
+    directive): every definition, every phase command — {name}/{+name}/
+    {#name}/{xxx}/$BUILD/$DOSPATH all evaluated, results final.
+
+    Returns (cfg_data, define_map, resolved_phases) where resolved_phases
+    maps phase name -> list of token-list commands with every placeholder
+    substituted. The result can be serialized back to a self-contained
+    crodev.toml that needs no further resolution.
+    """
+    root = Path(root)
+    from crodev.config import _load_toml
+    cfg_data = _load_toml(root / "crodev.toml")
+    if kit_root is None:
+        kit_root = cfg_data.get("kit_root") or resolve_sdk_dir(root)
+    kit_root = Path(kit_root)
+    load_toolchain(kit_root, cfg_data["toolchain"]["id"])
+    model = load_model(kit_root, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
+    sdk_dir = resolve_sdk_dir(kit_root)
+
+    path_tbl = cfg_data.get("path", {})
+    program_defs = {"sdk_dir": str(sdk_dir),
+                    "sdk_path": str(sdk_dir),
+                    "work_dir": str(root), "work_path": str(root),
+                    "sdk_drive": path_tbl.get("dos_sdk_drive", "d"),
+                    "work_drive": path_tbl.get("dos_work_drive", "c")}
+    for k, v in path_tbl.items():
+        if isinstance(v, str):
+            program_defs[k] = v
+    project_tools = cfg_data.get("toolchain", {}).get("tools", {})
+    # [tools] table (user directive: it IS a definition space) — scalars
+    # AND tables join the evaluation chain
+    tools_tbl_all = cfg_data.get("tools", {})
+    tools_scalars = {k: v for k, v in tools_tbl_all.items() if isinstance(v, str)}
+    tools_scalars.update({k: v for k, v in project_tools.items()
+                          if isinstance(v, str)})
+    tool_tables = {k: v for k, v in tools_tbl_all.items()
+                   if isinstance(v, dict)}
+    tools_strs = dict(tools_scalars)
+    for name, tbl in tool_tables.items():
+        p = tbl.get("path")
+        if isinstance(p, str) and p:
+            tools_strs.setdefault(name, p)
+    implicit_defs = {name: tbl["path"] for name, tbl in tool_tables.items()
+                     if isinstance(tbl.get("path"), str)}
+    model_strs = {k: v for k, v in cfg_data.get("model", {}).items()
+                  if isinstance(v, str)}
+    build_strs = {k: v for k, v in cfg_data.get("build", {}).items()
+                  if isinstance(v, str)}
+    build_defines = cfg_data.get("build", {}).get("defines", {})
+    random_cache: dict[str, str] = {}
+    define_map = expand_defines({**program_defs,
+                                 **tools_scalars,
+                                 **implicit_defs,
+                                 **model_strs,
+                                 **build_strs,
+                                 **(build_defines if isinstance(build_defines, dict) else {}),
+                                 **tools_strs,
+                                 **cfg_data.get("define", {}),
+                                 **cfg_data.get("sources", {})},
+                                random_cache=random_cache)
+    eval_map = {**define_map,
+                **_build_mapping(cfg_data, model, define_map=define_map)}
+    from crodev.phase import evaluate as _eval
+    frozen_phases = (_nested(cfg_data, "build", "phases")
+                     or _nested(cfg_data, "model", "phases")
+                     or _nested(cfg_data, "model", "phase")) or {}
+    resolved_phases: dict[str, list[list[str]]] = {}
+    for name, cmds in frozen_phases.items():
+        if not isinstance(cmds, list):
+            cmds = [cmds]
+        out_cmds: list[list[str]] = []
+        for cmd in cmds:
+            out_cmds.extend(
+                _evaluate_phase_cmd(cmd, eval_map, random_cache))
+        resolved_phases[name] = out_cmds
+    return cfg_data, define_map, resolved_phases
+
+
 def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     """§10.1: run a full build. Returns dict with success/error info."""
     root = Path(root)
@@ -786,6 +882,13 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     model_strs = {k: v for k, v in cfg_data.get("model", {}).items()
                   if isinstance(v, str)}
     build_defines = cfg_data.get("build", {}).get("defines", {})
+    # {xxx} random-file-name cache: one entry per template string per
+    # build — write_file and later phases referencing the same template
+    # must agree on a single generated name (load-time evaluation now
+    # generates them, so the cache is shared with phase evaluation)
+    random_cache: dict[str, str] = {}
+    # [sources] joins the evaluation chain (user directive: lists live
+    # there; asm_objects = "$BUILD({asm_sources},...)" references them)
     define_map = expand_defines({**program_defs,
                                  **tools_scalars,
                                  **implicit_defs,
@@ -793,7 +896,9 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                                  **build_strs,
                                  **(build_defines if isinstance(build_defines, dict) else {}),
                                  **tools_strs,
-                                 **cfg_data.get("define", {})})
+                                 **cfg_data.get("define", {}),
+                                 **cfg_data.get("sources", {})},
+                                random_cache=random_cache)
     # every placeholder in every phase command must resolve from the
     # definition namespace BEFORE anything runs (runnability check,
     # user directive: parse crodev.toml, decide whether it carries
@@ -831,11 +936,6 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             hint="add the missing definitions (e.g. in [toolchain.tools], "
                  "[model], [build] or [build.defines]) or fix the phase")
 
-    # {xxx} random-file-name cache: one entry per template string per
-    # build — write_file and later phases referencing the same template
-    # must agree on a single generated name
-    random_cache: dict[str, str] = {}
-
     # tool availability precheck (§12, user-reported): run with EXPANDED
     # tool values — fail EARLY with a named-file error instead of a bare
     # OS error mid-phase
@@ -869,6 +969,9 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     tc_id = cfg_data["toolchain"]["id"]
     dos_defs: dict[str, str] = {}
     for k, v in define_map.items():
+        if not isinstance(v, str):  # lists (sources) pass through
+            dos_defs[k] = v
+            continue
         if not v:
             dos_defs[k] = v
             continue
@@ -883,57 +986,32 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 dos_defs[k] = str(p.as_posix().replace("/", "\\"))
                 continue
         dos_defs[k] = v
+    # LOAD-TIME evaluation of phases (user directive: everything —
+    # {name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH — resolves here;
+    # render_command later does PURE text substitution). A phase
+    # command is evaluated as a whole STRING first ({#repeat} expands
+    # one command into several), then split into tokens.
     phase_argv_expanded = frozen_phases
     if frozen_phases:
-        from crodev.phase import PLACEHOLDER_RE as _PRE
+        from crodev.phase import evaluate as _eval
 
-        def _sub_defines(tok: str) -> str:
-            # substitute ONLY definition refs; contract placeholders
-            # ({entry}/{obj}/...) stay for the phase render pass
-            return _PRE.sub(
-                lambda mm: define_map.get(mm.group(1), mm.group(0)), tok)
-
-        # contract render keys stay as {placeholders} through the pre-pass
-        # so each phase type renders them with its own mapping (host form
-        # for native phases, DOS form for DOS/relay phases)
-        _CONTRACT_KEYS = {"entry", "obj", "output", "map", "main_obj",
-                          "obj_dir", "main_src", "start_obj", "runtime_lib",
-                          "user_lib", "extra_libs", "asm_sources",
-                          "c_sources", "asm_objs", "c_objs"}
-        pre_map = {k: v for k, v in define_map.items()
-                   if k not in _CONTRACT_KEYS}
-
-        def _sub_defines(tok: str) -> str:
-            # substitute ONLY non-contract definition refs (tool paths,
-            # [define] vars); {entry}/{obj}/... stay for the render pass.
-            # An EMPTY value swallows the space in front of it (same rule
-            # as render_command) so "{tlink} {tlink_flags} x" with empty
-            # tlink_flags does not keep a double space
-            def repl(mm):
-                if mm.group(1) not in pre_map:
-                    return mm.group(0)  # contract key: keep for render pass
-                val = pre_map[mm.group(1)]
-                if val == "":
-                    if mm.start() > 0 and tok[mm.start() - 1] == " ":
-                        return "\x00"
-                    return ""
-                return val
-            result = _PRE.sub(repl, tok)
-            return result.replace(" \x00", "").replace("\x00", "")
-
-        def _norm_cmd(cmd):
-            # new layout: cmd is a token list; legacy [model.phases]: cmd
-            # is a full command STRING — split it into tokens first, or
-            # `for tok in cmd` iterates CHARACTERS ("t o o l s ...")
-            if isinstance(cmd, str):
-                return [_sub_defines(t) for t in _split_args(cmd)]
-            return [_sub_defines(tok) if isinstance(tok, str) else tok
-                    for tok in cmd]
+        # full mapping for evaluation: definitions + contract values
+        # (entry/output/obj_dir/... — all finalize at load time)
+        eval_map = {**define_map,
+                    **_build_mapping(cfg_data, model, define_map=define_map)}
 
         phase_argv_expanded = {
-            name: [_norm_cmd(cmd) for cmd in cmds]
+            name: [tc for cmd in cmds
+                   for tc in _evaluate_phase_cmd(cmd, eval_map, random_cache)]
             for name, cmds in frozen_phases.items()
         }
+
+        phase_argv_expanded = {
+            name: [tc for cmd in cmds
+                   for tc in _evaluate_phase_cmd(cmd, eval_map, random_cache)]
+            for name, cmds in frozen_phases.items()
+        }
+
     tools = dict(project_tools) if project_tools else dict(toolchain.get("tools", {}))
     merge_configs(toolchain, model)  # kit-side sanity only (CFG-007 w/o frozen)
 
@@ -970,8 +1048,13 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # Values come from the EXPANDED mapping: contract values may reference
     # definitions (obj = "{obj_dir}/asm_main.obj") and a literal
     # "{obj_dir}" directory must never hit the filesystem.
-    obj_rel = mapping.get("obj") or mapping.get("obj_dir", "build") + "/"
-    build_dir = _resolve(root, obj_rel).parent
+    obj_file = mapping.get("obj")
+    obj_dir = mapping.get("obj_dir", "build")
+    # [build].obj (a FILE path) -> parent is the build dir;
+    # otherwise obj_dir IS the build dir (user directive: init never
+    # pre-creates it — create on demand here)
+    build_dir = (_resolve(root, obj_file).parent if obj_file
+                 else _resolve(root, obj_dir))
     build_dir.mkdir(parents=True, exist_ok=True)
     out_dir = _resolve(root, mapping.get("output", "out/")).parent
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1435,7 +1518,7 @@ def _build_mapping(cfg_data: dict, model: dict,
         if not isinstance(v, str) or define_map is None:
             return v
         return PLACEHOLDER_RE.sub(
-            lambda mm: define_map.get(mm.group(3), mm.group(0)), v)
+            lambda mm: define_map.get(mm.group(2), mm.group(0)), v)
 
     mapping = {
         "entry": _expand(b.get("entry", "")),
@@ -1456,13 +1539,9 @@ def _build_mapping(cfg_data: dict, model: dict,
         "asm_objs": expand_sources(src).get("asm_objs", []),
         "c_objs": expand_sources(src).get("c_objs", []),
     }
-    # every other [sources] key is a user definition too (user directive:
-    # link_files / link_rsp etc. live in [sources]) — pass through
-    # WITHOUT pre-expansion: their values may carry render-time syntax
-    # ({asm_sources:obj}) that must survive to the phase render pass
-    for k, v in src.items():
-        if k not in mapping:
-            mapping[k] = v
+    # every other [sources] key is a user definition too — but they
+    # already went through expand_defines (joined the evaluation chain),
+    # so define_map carries their FINAL values; nothing to do here
     # [build] scalar keys are user definitions too (main = "main.c"
     # alongside entry/obj_dir) — render-time references need them
     for k, v in b.items():

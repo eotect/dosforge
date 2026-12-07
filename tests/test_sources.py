@@ -21,7 +21,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.phase import render_command  # noqa: E402
+from crodev.phase import render_command, evaluate  # noqa: E402
 from crodev.builder import expand_sources  # noqa: E402
 
 
@@ -54,16 +54,20 @@ class TestJoinPlaceholders:
         assert cmd == "tlink a.obj+b.obj+c.obj,out.exe"
 
     def test_repeat_element_per_item(self):
-        mapping = {"asm_sources": ["a.asm", "b.asm", "c.asm"]}
-        cmds = render_command("nasm -f obj {#asm_sources} -o build/{item_stem}.obj",
-                              mapping)
+        # {#name} repeat expands at LOAD TIME (user directive) —
+        # evaluate() returns one command string per list item
+        resolved = {"asm_sources": ["a.asm", "b.asm", "c.asm"]}
+        cmds = evaluate("nasm -f obj {#asm_sources} -o build/{item_stem}.obj",
+                        resolved)
         assert cmds == [
             "nasm -f obj a.asm -o build/a.obj",
             "nasm -f obj b.asm -o build/b.obj",
             "nasm -f obj c.asm -o build/c.obj",
         ]
 
-    def test_repeat_unknown_at_load_time_raises(self):
-        with pytest.raises(Exception) as ei:
-            render_command("nasm {#nope}", {}, at_load_time=True)
-        assert "nope" in str(ei.value)
+    def test_repeat_unknown_yields_no_commands(self):
+        # unknown repeat source expands to NOTHING (no commands) —
+        # evaluate never invents values; the runnability check catches
+        # the missing definition before anything runs
+        out = evaluate("nasm {#nope}", {})
+        assert out == []

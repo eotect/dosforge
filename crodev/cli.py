@@ -55,6 +55,104 @@ def run_clean(root: Path | str) -> None:
             pass
 
 
+def _toml_value(v) -> str:
+    """Serialize one Python value as a TOML literal."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    s = str(v)
+    # literal string (single quotes) — no escaping needed except quotes
+    if '"' in s and "'" not in s:
+        return f"'{s}'"
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _toml_table(name: str, data: dict, lines_out: list[str]) -> None:
+    """Emit one TOML table (flat: str/int/bool/list values only)."""
+    lines_out.append(f"[{name}]")
+    for k, v in data.items():
+        if isinstance(v, dict):
+            _toml_table(f"{name}.{k}", v, lines_out)
+        else:
+            lines_out.append(f"{k} = {_toml_value(v)}")
+    lines_out.append("")
+
+
+def run_resolve(root: Path | str, *, kit_root: Path | str | None = None) -> str:
+    """Resolve the project configuration to its FINAL form (user
+    directive): every definition and phase command fully evaluated at
+    load time. Returns the resolved config as TOML text — written back
+    as crodev.toml it is self-contained (no references left) and builds
+    identically.
+    """
+    from crodev.builder import resolve_config
+    root = Path(root)
+    cfg_data, define_map, resolved_phases = resolve_config(root, kit_root)
+
+    from crodev.phase import evaluate as _eval
+    out: list[str] = []
+    # scalar header tables in file order with definitions RESOLVED
+    # (evaluate — same engine as load time); then resolved phases
+    skip = {"build", "sources"}
+    for key, val in cfg_data.items():
+        if key in skip:
+            continue
+        if not isinstance(val, dict):
+            # top-level scalar (schema_version) — emit verbatim
+            out.append(f"{key} = {_toml_value(val)}")
+            out.append("")
+            continue
+
+        def _resolve_val(v):
+            if isinstance(v, dict):
+                return {kk: _resolve_val(vv) for kk, vv in v.items()}
+            if isinstance(v, list):
+                return [_resolve_val(x) for x in v]
+            if isinstance(v, str):
+                return _eval(v, define_map)
+            return v
+
+        resolved_tbl = {k: _resolve_val(v) for k, v in val.items()}
+        _toml_table(key, resolved_tbl, out)
+    # [sources] with final values (from the evaluation chain)
+    src_keys = cfg_data.get("sources", {})
+    if src_keys:
+        _toml_table("sources", {k: define_map[k] for k in src_keys
+                                if k in define_map}, out)
+    # [build] with resolved phases
+    b = dict(cfg_data.get("build", {}))
+    b.pop("phases", None)
+    b_tbl = {k: (_eval(v, define_map) if isinstance(v, str) else v)
+             for k, v in b.items() if not isinstance(v, dict)}
+    _toml_table("build", b_tbl, out)
+    for sub in ("sentinels", "defines", "hooks"):
+        if sub in cfg_data.get("build", {}):
+            sv = cfg_data["build"][sub]
+            resolved_sub = {}
+            for k, v in sv.items():
+                resolved_sub[k] = (define_map.get(k, v) if sub == "defines"
+                                   else _eval(v, define_map)
+                                   if isinstance(v, str) else v)
+            _toml_table(f"build.{sub}", resolved_sub, out)
+    lines_out: list[str] = []
+    for name, cmds in resolved_phases.items():
+        rendered = []
+        for toks in cmds:
+            if len(toks) == 1 and (" " in toks[0] or "\\" in toks[0]):
+                rendered.append(toks[0])  # legacy string command
+            else:
+                rendered.append(toks)
+        lines_out.append((name, rendered))
+    out.append("[build.phases]")
+    for name, rendered in lines_out:
+        out.append(f"{name} = {_toml_value(rendered)}")
+    out.append("")
+    return "\n".join(out)
+
+
 def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[str]:
     """Run §11 checks without building; return human-readable problems."""
     root = Path(root)

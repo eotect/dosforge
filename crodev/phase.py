@@ -1,42 +1,40 @@
-"""Phase command rendering (contract §7.3 + multi-source extensions).
+"""Definition evaluation (load time) & phase rendering (run time).
 
-Phase command arrays may contain {placeholder} tokens drawn from a fixed
-contract table. render_command substitutes mapping values; unknown
-placeholders render as empty strings at run time, but at config-load
-time (at_load_time=True) any placeholder missing from the mapping is a
-hard error (CRODEV-CFG-008) so broken configs never reach a build.
+User directive (revised architecture — ALL expansion happens at load
+time, in file order, one pass; results are final and never re-parsed):
 
-Multi-source extensions (user scenario: N asm + M C files + K libs,
-growing over time — all config-driven via crodev.toml [sources]):
-  {name}    -> space-joined list (tcc-style multi-file commands)
-  {+name}   -> '+'-joined list (tlink object lists)
-  {#name}   -> repeat the whole argv element once per item of the list,
-               substituting {item} inside (nasm one-file-per-command)
-List values in the mapping are Python lists; scalar values behave as
-before.
+LOAD TIME (evaluate / expand_defines):
+  {name}    -> substitute the already-resolved definition (list values
+               stay lists; inside a string value a list joins with " ")
+  {+name}   -> same, '+'-joined
+  {#name}   -> repeat expansion: the whole value becomes a LIST, one
+               entry per item of {name}, with {item}/{item_stem} and
+               definitions substituted per entry
+  {xxx}     -> random name (len = number of x's, lowercase+digits),
+               same template -> same name (write_file + references)
+  $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE)
+            -> generic list transform (join / prefix / regex rewrite)
+  $DOSPATH(text) -> slash conversion to DOS form
+
+RUN TIME (render_command): PURE TEXT substitution only — {name} and
+{+name} look up FINAL values (lists join); unknown names render empty.
+No macros, no repeats, no recursion.
 """
 from __future__ import annotations
 
+import random
 import re
+import string
 from pathlib import Path
 
 from crodev.errors import CrodevError
 
-# Unified placeholder grammar (user directive):
-#   {[+] [PREFIX>] NAME [:EXT]}
-#   "+"    optional join symbol: "+"-joined (tlink object lists) instead
-#          of the default space-join
-#   P>     optional per-item prefix (literal text, may contain {var}
-#          references); ">" separates it from the name
-#   :EXT   optional per-item extension rewrite
-# {xxx} (all-x name) stays the random-char template — handled before
-# lookup. {#name} repeat is unchanged.
-PLACEHOLDER_RE = re.compile(
-    r"\{(\+)?([a-z0-9_\{\}/]*>)?([a-z_]+)(?::([a-z0-9/]+))?\}")
+# {name} / {+name}: bare name, optional '+' join marker
+PLACEHOLDER_RE = re.compile(r"\{(\+)?([a-z_]+)\}")
 REPEAT_RE = re.compile(r"\{#([a-z_]+)\}")
-
-
-_PLAIN_REF_RE = re.compile(r"\{([a-z_]+)\}")  # bare {name} only
+RANDOM_RE = re.compile(r"\{(x+)\}")
+BUILD_RE = re.compile(r"\$BUILD\(([^()]*)\)")
+DOSPATH_RE = re.compile(r"\$DOSPATH\(([^()]*)\)")
 
 
 def _dos_slash(text: str) -> str:
@@ -47,70 +45,59 @@ def _dos_slash(text: str) -> str:
     return out
 
 
-def _resolve_item_str(v: str, mapping: dict) -> str:
-    """Resolve BARE {name} references inside a value (list elements may
-    be definition references: asm_sources = ["{entry}", "liba.asm"]).
-    Grammar-marked forms ({+p>name:ext}, $BUILD) belong to their own
-    processing and are left untouched."""
-    return _PLAIN_REF_RE.sub(
-        lambda mm: str(mapping.get(mm.group(1), mm.group(0))), str(v))
-
-
 def extract_placeholders(text: str) -> set[str]:
     """Return the set of placeholder names appearing in text."""
-    names = {m.group(3) for m in PLACEHOLDER_RE.finditer(text)}
+    names = {m.group(2) for m in PLACEHOLDER_RE.finditer(text)}
     names |= set(REPEAT_RE.findall(text))
     return names
 
 
-def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
-    """Render {placeholders} in one phase command.
+def _to_str(v) -> str:
+    return v if isinstance(v, str) else " ".join(str(x) for x in v)
 
-    Returns a string normally; returns a LIST of strings when the command
-    contains a {#name} repeat placeholder (one element per list item).
 
-    at_load_time=True: missing mapping keys raise CRODEV-CFG-008 (config
-    validation, contract §11 占位符齐全 — load time).
-    at_load_time=False: missing keys render as empty (§7.3 run-time default).
+def _with_ext(value: str, ext: str) -> str:
+    """Rewrite the final path component's extension."""
+    base = str(value)
+    slash = max(base.rfind("/"), base.rfind("\\"))
+    dot = base.rfind(".")
+    if dot > slash + 1:
+        base = base[:dot]
+    return f"{base}.{ext}"
+
+
+def evaluate(text, resolved: dict, random_cache: dict | None = None,
+             file: str = "crodev.toml"):
+    """Load-time evaluation of ONE definition value (user directive:
+    everything expands here — {name}/{+name}/{#name}/{xxx}/$BUILD/
+    $DOSPATH — one pass, top-down, result is final).
+
+    Returns str, or LIST for {#name} repeat expansion.
     """
-    found = extract_placeholders(cmd)
-    if at_load_time:
-        missing = sorted(found - set(mapping))
-        if missing:
-            raise CrodevError(
-                "CFG", 8,
-                f"placeholder(s) {missing} missing from configuration mapping",
-                file="crodev.toml [model.phases]",
-                hint="add the missing [build]/[model.assets]/[sources] fields "
-                     "or fix the phase command",
-            )
+    if isinstance(text, list):
+        return [evaluate(v, resolved, random_cache, file) for v in text]
+    cmd = str(text)
 
-    # $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE) (user directive):
-    # generic list transform — evaluate BEFORE placeholder substitution
-    # so the {name} inside its first argument stays literal for the
-    # function to interpret as a list reference
-    while True:  # loop: one $BUILD's result may contain another
-        m_build = re.search(r"\$BUILD\(([^()]*)\)", cmd)
+    # ---- $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE) ----
+    # innermost-first loop: one $BUILD's arguments may reference
+    # another's result
+    while True:
+        m_build = BUILD_RE.search(cmd)
         if not m_build:
             break
         parts = m_build.group(1).split(",")
         parts += [""] * (5 - len(parts))  # trailing args optional
         ref, sep, prefix, find, repl = (p.strip() for p in parts[:5])
 
-        def _res(v):
-            return PLACEHOLDER_RE.sub(
-                lambda mm: str(mapping.get(mm.group(3), mm.group(0))),
-                str(v))
-
-        ref_name_m = PLACEHOLDER_RE.search(ref)
+        ref_name_m = PLACEHOLDER_RE.fullmatch(ref)
         if ref_name_m:
-            val = mapping.get(ref_name_m.group(3), "")
-            items = ([_resolve_item_str(x, mapping) for x in val]
-                     if isinstance(val, list) else [_resolve_item_str(val, mapping)])
+            val = resolved.get(ref_name_m.group(2), "")
+            items = ([str(x) for x in val] if isinstance(val, list)
+                     else [_to_str(val)])
         else:
-            items = [_resolve_item_str(ref, mapping)]
+            items = [_to_str(resolved.get(ref.strip("{}"), ref))]
         if prefix:
-            pfx = _resolve_item_str(prefix, mapping)
+            pfx = _to_str(resolved.get(prefix.strip("{}"), prefix))
             if pfx and not pfx.endswith(("/", "\\")):
                 pfx += "/"  # prefix is a directory (path semantics)
             items = [pfx + x for x in items]
@@ -120,127 +107,114 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
         built = (sep if sep else " ").join(items)
         cmd = cmd[:m_build.start()] + built + cmd[m_build.end():]
 
-    # {#name}: repeat the element once per item, {item} substituted
+    # ---- {#name}: repeat expansion -> LIST ----
     m = REPEAT_RE.search(cmd)
     if m:
         name = m.group(1)
-        items = mapping.get(name, mapping.get("#" + name, []))
+        items = resolved.get(name, [])
         if not isinstance(items, list):
             items = [items]
-        def _resolve_item(item: str) -> str:
-            # a list element may itself be a definition reference
-            # (user toml: asm_sources = ["{entry}", "liba.asm", ...]) —
-            # resolve it against the mapping first (one level)
-            return PLACEHOLDER_RE.sub(
-                lambda mm: str(mapping.get(mm.group(3), mm.group(0))),
-                str(item))
-
         out = []
         for raw_item in items:
-            item = _resolve_item(raw_item)
+            # a list ELEMENT may itself be a definition reference
+            # (asm_sources = ["{entry}", "liba.asm", ...]) — resolve it
+            item = PLACEHOLDER_RE.sub(
+                lambda mm: str(resolved.get(mm.group(2), mm.group(0))),
+                str(raw_item))
             stem = Path(item).stem
             sub = REPEAT_RE.sub(item, cmd)
             sub = sub.replace("{item}", item)
             sub = sub.replace("{item_stem}", stem)
+            # resolve remaining references against resolved defs
             sub = PLACEHOLDER_RE.sub(
-                lambda mm: (mm.group(0)
-                            if set(mm.group(3)) == {"x"}
-                            else str(mapping.get(mm.group(3), ""))), sub)
+                lambda mm: str(resolved.get(mm.group(2), mm.group(0))), sub)
             out.append(sub)
         return out
 
+    # ---- {xxx}: random name (same template -> same name) ----
+    if random_cache is not None:
+        def _rand(mm):
+            tpl = mm.group(1)
+            if tpl not in random_cache:
+                alphabet = string.ascii_lowercase + string.digits
+                random_cache[tpl] = "".join(
+                    random.choice(alphabet) for _ in range(len(tpl)))
+            return random_cache[tpl]
+        cmd = RANDOM_RE.sub(_rand, cmd)
 
-    # {name}: scalar or space-joined list. An EMPTY value also swallows
-    # the space in front of it, so "{tlink} {tlink_flags} a.obj" with an
-    # empty tlink_flags renders "tlink.exe a.obj" — not "tlink.exe  a.obj"
-    # (double spaces break some DOS tools).
-    def _with_ext(value: str, ext: str) -> str:
-        # rewrite the extension (":obj" -> "liba.obj"); a value with no
-        # extension simply gains one. Only the FINAL path component's
-        # extension is rewritten ("d:/x.v1/liba.asm" -> "d:/x.v1/liba.obj")
-        base = str(value)
-        slash = max(base.rfind("/"), base.rfind("\\"))
-        dot = base.rfind(".")
-        if dot > slash + 1:
-            base = base[:dot]
-        return f"{base}.{ext}"
-
-    _PLAIN_RE = re.compile(r"\{([a-z_]+)\}")  # bare {name} only
-
-    def _resolve_ref(v):
-        # a list ELEMENT may itself be a definition reference
-        # (user toml: asm_sources = ["{entry}", "liba.asm", ...]) —
-        # resolve BARE references only: grammar-marked forms
-        # ({+name:ext}, {p>name}) belong to the outer render pass
-        return _PLAIN_RE.sub(
-            lambda mm: str(mapping.get(mm.group(1), mm.group(0))),
-            str(v))
-
-    def _with_ext(value: str, ext: str) -> str:
-        base = str(value)
-        slash = max(base.rfind("/"), base.rfind("\\"))
-        dot = base.rfind(".")
-        if dot > slash + 1:
-            base = base[:dot]
-        return f"{base}.{ext}"
-
-    def space_join(mm):
-        plus, prefix, name, ext = mm.group(1), mm.group(2), mm.group(3), mm.group(4)
-        if name and set(name) == {"x"} and not prefix and not ext:
-            return mm.group(0)  # {xxx} random template — not a definition
-        val = mapping.get(name, "")
-        joiner = "+" if plus else " "
+    # ---- {name} / {+name}: substitute (list inside a string joins) ----
+    def _sub(mm):
+        plus, name = mm.group(1), mm.group(2)
+        val = resolved.get(name, mm.group(0))
         if isinstance(val, list):
-            items = [_resolve_ref(x) for x in val]
-        else:
-            items = [_resolve_ref(val)]
-        if ext:
-            items = [_with_ext(x, ext) for x in items]
-        if prefix:
-            pfx = _resolve_ref(prefix[:-1])  # strip the ">" separator
-            if pfx and not pfx.endswith(("/", "\\")):
-                pfx += "/"  # path semantics: prefix IS a directory
-            items = [pfx + x for x in items]
-        joined = joiner.join(items)
+            return ("+" if plus else " ").join(str(x) for x in val)
+        return str(val)
+
+    cmd = PLACEHOLDER_RE.sub(_sub, cmd)
+
+    # ---- $DOSPATH: slash conversion (content is final here) ----
+    while True:
+        m_dp = DOSPATH_RE.search(cmd)
+        if not m_dp:
+            break
+        cmd = cmd[:m_dp.start()] + _dos_slash(m_dp.group(1)) + cmd[m_dp.end():]
+
+    return cmd
+
+
+def expand_defines(defines: dict, file: str = "crodev.toml",
+                   random_cache: dict | None = None) -> dict:
+    """Expand ALL definition tables — ONE PASS, top-down (user
+    directive): tables are merged in file order (later tables override
+    earlier ones) and each value is evaluated against ALREADY-RESOLVED
+    definitions only. Substitution happens once; results are never
+    re-parsed. Forward references and cycles are impossible by
+    construction — a value referencing a later/undefined name keeps the
+    {name} literal (runnability check reports it before anything runs).
+    """
+    pending = {k: v for k, v in (defines or {}).items()
+               if isinstance(v, (str, list))}
+    resolved: dict = {}
+    for name, value in pending.items():  # top-down, in file order
+        resolved[name] = evaluate(value, resolved, random_cache, file)
+    return resolved
+
+
+def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
+    """Render one phase command — PURE TEXT substitution (user
+    directive: all evaluation happened at load time; this only swaps
+    final values into the command text).
+
+    Returns a string; unknown placeholders render as empty strings.
+    at_load_time=True: missing mapping keys raise CRODEV-CFG-008 (kept
+    for config validation of phases before anything runs).
+    """
+    found = extract_placeholders(cmd)
+    if at_load_time:
+        missing = sorted(found - set(mapping))
+        if missing:
+            raise CrodevError(
+                "CFG", 8,
+                f"placeholder(s) {missing} missing from configuration mapping",
+                file="crodev.toml [build.phases]",
+                hint="add the missing [build]/[model.assets]/[sources] fields "
+                     "or fix the phase command",
+            )
+
+    def _sub(mm):
+        plus, name = mm.group(1), mm.group(2)
+        if set(name) == {"x"}:
+            return mm.group(0)  # {xxx} random template (already final
+            # at load time; kept literal here for older callers)
+        val = mapping.get(name, "")
+        if isinstance(val, list):
+            return ("+" if plus else " ").join(str(x) for x in val)
+        joined = str(val)
         if (not joined and mm.start() > 0
                 and cmd[mm.start() - 1] == " " and not plus):
             return "\x00"  # marker: drop the preceding space post-sub
         return joined
 
-    # protect $BUILD(...) args from the generic placeholder pass: their
-    # FIRST argument is a list REFERENCE ({c_sources}) that must stay
-    # a reference until the $BUILD evaluator runs (a plain substitution
-    # would collapse it into a space-joined string)
-    _protected: list[str] = []
-
-    def _stash(mm):
-        _protected.append(mm.group(0))
-        return f"\x01{len(_protected) - 1}\x01"
-
-    cmd = re.sub(r"\$BUILD\([^()]*\)", _stash, cmd)
-    result = PLACEHOLDER_RE.sub(space_join, cmd)
-    for i, seg in enumerate(_protected):
-        result = result.replace(f"\x01{i}\x01", seg)
-    # $DOSPATH(...) macro at render time too (user directive): a
-    # definition's value may carry the macro and only meet the renderer
-    # here — strip the shell and convert to DOS path form
-    if result.startswith("$DOSPATH(") and result.endswith(")"):
-        inner = result[len("$DOSPATH("):-1]
-        if "{" not in inner:
-            # defer while placeholders remain unexpanded (multi-pass
-            # rendering expands them first; converting too early would
-            # freeze literal "{...}" into the path)
-            # convert OUTSIDE $BUILD(...) segments only: a nested
-            # $BUILD's FIND regex (/\.c$/) must keep its slashes
-            import re as _re
-            pieces: list[str] = []
-            pos = 0
-            for mb in _re.finditer(r"\$BUILD\([^()]*\)", inner):
-                pieces.append(_dos_slash(inner[pos:mb.start()]))
-                pieces.append(mb.group(0))  # protected verbatim
-                pos = mb.end()
-            pieces.append(_dos_slash(inner[pos:]))
-            result = "".join(pieces)
-    # "<space><marker>" -> "": exactly the empty-placeholder gap; any
-    # other whitespace (e.g. inside quoted strings) is left untouched
+    result = PLACEHOLDER_RE.sub(_sub, cmd)
+    # "<space><marker>" -> "": exactly the empty-placeholder gap
     return result.replace(" \x00", "").replace("\x00", "")

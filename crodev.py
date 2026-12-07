@@ -100,6 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     p_set.add_argument("key")
     p_set.add_argument("value")
 
+    sub.add_parser("resolve",
+                   help="print the fully resolved crodev.toml (all "
+                        "definitions & phases evaluated; output can "
+                        "replace the original file)")
+
     args = parser.parse_args(argv)
     root = Path.cwd()
 
@@ -117,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         cfg_data = load_project(root).data
+
+        if args.command == "resolve":
+            from crodev.cli import run_resolve
+            kit_root = _kit_root_from(cfg_data, root)
+            print(run_resolve(root, kit_root=kit_root))
+            return 0
 
         if args.command == "build":
             kit_root = _kit_root_from(cfg_data, root)
