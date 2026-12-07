@@ -24,12 +24,17 @@ from crodev.errors import CrodevError
 def run_clean(root: Path | str) -> None:
     """Remove build outputs (build/, output dir). Read-only on crodev.toml."""
     root = Path(root)
-    # build dir: parent of [build].obj when a project file exists
+    # build dir: [build].obj_dir when a project file exists (NEW layout;
+    # legacy [build].obj's parent honoured as fallback)
     build_dir = root / "build"
     if (root / "crodev.toml").is_file():
         try:
             cfg = load_project(root)
-            build_dir = (root / cfg.data["build"]["obj"]).parent
+            b = cfg.data["build"]
+            if "obj_dir" in b:
+                build_dir = root / str(b["obj_dir"])
+            elif "obj" in b:
+                build_dir = (root / str(b["obj"])).parent
         except CrodevError:
             pass  # unparseable project: fall back to conventional build/
     if build_dir.is_dir():
@@ -39,18 +44,23 @@ def run_clean(root: Path | str) -> None:
             print(f"warning: could not remove {build_dir}: {e}", file=sys.stderr)
             print("hint: ensure no DOSBox processes are still running", file=sys.stderr)
 
-    # output dir: parent of [build].output
+    # output dir: [build].out_dir (NEW layout) or parent of [build].output
     if (root / "crodev.toml").is_file():
         try:
             cfg = load_project(root)
-            out = cfg.data["build"].get("output")
-            if out:
-                out_dir = (root / out).parent
-                if out_dir.is_dir() and out_dir != root:
-                    try:
-                        shutil.rmtree(out_dir)
-                    except PermissionError as e:
-                        print(f"warning: could not remove {out_dir}: {e}", file=sys.stderr)
+            b = cfg.data["build"]
+            out_dir = None
+            if "out_dir" in b:
+                out_dir = root / str(b["out_dir"])
+            else:
+                out = b.get("output")
+                if out:
+                    out_dir = (root / str(out)).parent
+            if out_dir and out_dir.is_dir() and out_dir != root:
+                try:
+                    shutil.rmtree(out_dir)
+                except PermissionError as e:
+                    print(f"warning: could not remove {out_dir}: {e}", file=sys.stderr)
         except CrodevError:
             pass
 

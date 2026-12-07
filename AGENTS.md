@@ -1,43 +1,52 @@
 # crodev — DOS 汇编开发工作台（cross developing）
 
-Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Windows 原生运行）与链接/运行（DOSBox-X 内），支持多 toolchain（tc201 / openwatcom）× 多内存模型（small/large/huge/flat）。当前为绿地仓库：尚未有任何代码，唯一文件是架构契约 软件架构.md。
+Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Windows 原生运行）与编译/链接/运行（DOSBox-X 内），支持多 toolchain（tc201 / cmder / openwatcom / masm）× 多内存模型。**架构已实现并通过全量测试**（pytest 47+ / T-01~T-12 / nasmtc 5678B、nasmtc2 2344B 真机构建）。
 
 ## 架构契约
 
-- 软件架构.md（v1.1）是唯一架构契约，实现与之冲突时以它为准；遇未覆盖情况选"配置化、零硬编码、显式迁移"方向的方案，并补充 ADR。
-- 软件架构.md 是 **GBK 编码**，按 UTF-8 读取会得到乱码；用 `encoding='gbk'` 读取。
+- 软件架构.md（v2.0）是唯一架构契约，实现与之冲突时以它为准；遇未覆盖情况选"配置化、零硬编码、显式迁移"方向的方案，并补充 ADR。
 - 任何配置字段变更必须同步更新 JSON Schema 与 软件架构.md（三者一致是验收标准）。
+- 当前生效的 ADR 增补：ADR-012（装载期求值）——所有展开（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）在配置装载时一次定稿；render_command 只做纯文本替换。
 
 ## 核心决策（ADR，不得违反）
 
 - 汇编器 Windows 原生运行；链接与运行固定走 DOSBox-X（`-c` 注入 mount/脚本，`exit` 收尾，超时强杀判失败），DOS 侧脚本由 Python 生成。
 - 成败判定只看哨兵文件（build.ok / build.err / exitcode.txt），绝不依赖 DOSBox 退出码或 stdout。
-- main.c 固定为只 `call asm_main` 的启动桩，由 SDK 预编译；用户项目不写 C。
-- Toolchain × Model 双维正交 TOML 配置；model 在 init 时固化，构建只读；每个 toolchain×model 有独立模板目录。
-- crodev.toml 是项目唯一配置源，所有路径相对项目根，未知字段保留但忽略。
+- main.c 固定为只 `call asm_main` 的启动桩；新架构下由 compile phase 在 build 时现编（不再预编译进 kit）。
+- **装载期求值**：crodev.toml 的定义自上而下依次展开、一次定稿；`crodev resolve` 输出全定稿配置（可替换原文件）。
+- **[tools] = 工具实例表兼定义空间**：type = windows/dos/internal 决定执行方式与路径转换；[tools.X].path 隐式注册定义 X。
+- crodev.toml 是项目唯一配置源，init 播种新布局后**用户全权**；upgrade-model-config 只刷新 [tools]/[model] 的 kit 来源字段。
 
 ## 硬性约束（§15）
 
-- 零硬编码：工具源码不得出现 "small"、"large"、"tc201"、"c0l.obj"、"dist/app.exe" 等字面量，一律来自配置；验收含 grep 检查（T-12）。
-- build / run / verify / clean 不得写 crodev.toml；只有 init、upgrade-model-config、migrate-model、migrate-toolchain、set 可写，写前备份到 .crodev/backups/，写后校验 schema 并打印 diff。
+- 零硬编码：工具源码不得出现 "small"、"large"、"tc201"、"c0l.obj"、"out/app.exe" 等字面量，一律来自配置；验收含 grep 检查（T-12，注释也算）。
+- build / run / verify / clean / resolve 不得写 crodev.toml；只有 init、upgrade-model-config、migrate-model、migrate-toolchain、set 可写，写前备份到 .crodev/backups/，写后校验 schema。
 - 行为差异必须通过配置表达，不得在代码中分支。
 - 迁移命令不自动转换汇编源码，只生成移植清单 + 骨架（旧文件保留为 *.old，记录写入 .crodev/migrations/）。
-- 所有配置文件必须有 JSON Schema（schema/），加载时校验；hashes 均为 `sha256:<hex>`。
+- 所有配置文件必须有 JSON Schema（schema/），加载时校验；hashes 均为 `sha256:<hex>`（可选——无 hashes 表只查存在性）。
 - 错误信息必须可操作：错误码 `CRODEV-<CATEGORY>-<NNN>`（CFG/ASSET/PATH/BUILD/DOSBOX/MIGRATE）+ 涉及文件/字段 + 建议操作；构建失败打印 build.log 内容或路径。
 
-## 计划中的代码结构（§16）
+## 代码结构（已实现）
 
-- 入口 `crodev.py`，建议内部模块：config、phase、dosbox、sentinel、migrate、cli。
-- `schema/`（crodev-2.0 / toolchain-1.0 / model-1.0 JSON Schema）、`sdk/toolchains/{tc201,openwatcom}/`（配置+资产，资产可占位+哈希说明）、`templates/project/` 骨架。
-- CLI（全部可脚本化，支持 `--json`）：`crodev init <dir> --toolchain <id> --model <id>`、`build`、`run`、`clean`、`verify`、`upgrade-model-config`、`migrate-model --to <id>`、`migrate-toolchain --to <id>`、`list-toolchains`、`list-models --toolchain <id>`、`set <key> <value>`。
+- 入口 `crodev.py`（argparse：init/build/run/clean/verify/upgrade-model-config/migrate-model/migrate-toolchain/list-toolchains/list-models/set/resolve，全部支持 --json）。
+- `crodev/`：config（加载/schema/合并/播种）、phase（装载期求值引擎 evaluate/expand_defines + 纯文本 render_command）、builder（run_build/resolve_config/_run_phase/cmder IPC）、dosbox、sentinel、migrate、init、writer、assets、template、pathpolicy、errors、schema、cli。
+- `schema/`（crodev-2.0 / toolchain-1.0 / model-1.0，支持 [tools.X] 表与 [defines]）。
+- `sdk/toolchains/{tc201,cmder,openwatcom,masm}/`（新布局定义）；`sdk/tools/`（用户自备工具 + cmder daemon + dosbox-x.conf）。
+- `examples/nasmtc`（单源基线 5678B）、`examples/nasmtc2`（多源 $BUILD 演示 2344B）、`utils/cmder`（daemon 自举）。
 
 ## 构建与测试
 
-- 尚无构建系统与测试配置；实现完成后必须实现并通过 §14 全部测试 T-01~T-12，要点：tc201/large 下 build 产出 dist/app.exe（T-02）、model_marker 篡改即失败（T-03）、资产缺失（T-04）、路径含空格（T-05）、DOS 脚本失败读 build.err（T-06）、DOSBox 超时（T-07）、config_hash 不匹配（T-08）、migrate 产物齐全（T-09）、mock toolchain 扩展（T-10）、--json 可解析（T-11）、零硬编码 grep（T-12）。
-- 新增 toolchain 只允许添加配置与资产目录，不得改 crodev.py。
-- 验收目标：干净 Windows 环境 10 分钟内完成 init + build + run。
+```bash
+.venv\Scripts\python -m pytest tests/ -q          # T-01~T-12 全绿（mock kit 驱动）
+.venv\Scripts\python scripts/check_no_hardcode.py # T-12（exit 0 = 通过；注释里的字面量也算）
+```
+
+- 新增 toolchain 只允许添加配置与资产目录，不得改 crodev.py（T-10）。
+- 真机验收：nasmtc/nasmtc2/cmder 已通过；openwatcom/masm 待真机。
+- 验收目标：干净 Windows 环境 10 分钟内完成 init + build + run（已达成）。
 
 ## 环境注意
 
-- 仅支持 Windows 10/11 x64；路径策略默认 ASCII / 8.3 短路径 / 无空格。
-- Python 3.10+；Turbo C / OpenWatcom / NASM / DOSBox-X 由用户自备，工具只读其路径，不分发本体。
+- 仅支持 Windows 10/11 x64；DOS 侧路径策略默认 ASCII / 无空格（[path.dos]）。
+- Python 3.10+（标准库 only + pytest）；Turbo C / OpenWatcom / NASM / DOSBox-X 由用户自备，工具只读其路径，不分发本体。
+- 宿主 shell 的 `-c` 内层命令必须加引号 + 反斜杠（cmd 的 copy 拒绝正斜杠路径、bat 的 %~2 会拆散无引号参数）。
