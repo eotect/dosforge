@@ -3,7 +3,7 @@
 # segment; return via ret (near, within flat space).
 id = "flat"
 display_name = "Open Watcom Flat (DOS/4GW)"
-config_version = "1.0.0"
+config_version = "2.0.0"
 toolchain = "openwatcom"
 
 [abi]
@@ -22,6 +22,7 @@ start_obj   = "tools/openwatcom/lib/c0flat.obj"
 runtime_lib = "tools/openwatcom/lib/clib.lib"
 # add hashes after copying real files
 
-[phase_overrides.link]
-tool = "dosbox"
-args = ["-c", "wlink system dos4g file {start_obj},{obj} name {output} library {runtime_lib}"]
+[phase_overrides]
+# model 级特化：wasm 的内存模型开关（-mf = flat）+ wlink 的 system 目标
+wasm_model = "-mf"
+link_system = "dos4g"

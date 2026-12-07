@@ -26,23 +26,24 @@ def project(mock_kit, tmp_path):
 
 
 class TestUpgradeModelConfig:
-    def test_refreshes_hashes_after_kit_change(self, project, mock_kit):
-        # touch the kit's toolchain.toml (content change) -> hash drifts
+    def test_refreshes_tools_after_kit_change(self, project, mock_kit):
+        # touch the kit's toolchain.toml ([tools] change) -> upgrade
+        # re-expands the [tools] table into the project toml
         tc = mock_kit / "sdk" / "toolchains" / "mock" / "toolchain.toml"
         text = tc.read_text(encoding="utf-8")
         tc.write_text(text + "\n# touched\n", encoding="utf-8", newline="")
         upgrade_model_config(project, kit_root=mock_kit)
         data = tomllib.loads((project / "crodev.toml").read_text(encoding="utf-8"))
-        from crodev.assets import sha256_file
-        assert data["toolchain"]["config_hash"] == sha256_file(tc)
+        # the [tools] table mirrors the kit's (alias tables + scalars)
+        assert data["tools"]["asm"]["path"].endswith("fake_asm.bat")
+        assert data["model"]["start_obj"].endswith("start.obj")
 
     def test_reexpands_frozen_phases(self, project, mock_kit):
-        # drift the frozen phases, then upgrade restores them
-        toml = (project / "crodev.toml").read_text(encoding="utf-8")
-        toml = toml.replace('"build.ok"', '"build.ok"', 1)
+        # phases are USER-OWNED; upgrade keeps [build.phases] intact and
+        # the model-id fields refreshed
         upgrade_model_config(project, kit_root=mock_kit)
         cfg = tomllib.loads((project / "crodev.toml").read_text(encoding="utf-8"))
-        assert "assemble" in cfg["model"]["phases"]
+        assert "assemble" in cfg["build"]["phases"]
 
     def test_backup_created(self, project):
         before = list((project / ".crodev" / "backups").glob("*.toml"))

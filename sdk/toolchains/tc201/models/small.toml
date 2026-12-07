@@ -4,7 +4,7 @@
 # cdecl: the CALLER cleans the stack (add sp, 2*near-args).
 id = "small"
 display_name = "Turbo C Small"
-config_version = "1.0.0"
+config_version = "2.0.0"
 toolchain = "tc201"
 
 [abi]
@@ -19,24 +19,19 @@ path = "toolchains/tc201/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"
 
 [assets]
-# Binary libs are USER-SUPPLIED (contract §1.2): copy from your Turbo C
-# distribution into tools/tc201/lib/ (shared across models, NOT per-model).
-# Paths are relative to this sdk/ root.
-# NOTE: main_obj is NOT an asset — the compile phase builds main_s.obj in
-# the project (from main.c, §8.1 stub) each build; the link phase consumes
-# it via the {main_obj} placeholder (resolved from [build].main_obj).
-start_obj   = "tools/tc201/lib/c0s.obj"
-runtime_lib = "tools/tc201/lib/cs.lib"
+# USER-SUPPLIED (contract §1.2) — copy from your Turbo C distribution
+# into tools/tc201/lib/ (shared across models, NOT per-model).
+# Paths are sdk-root-relative. The C stub product (main.obj) is NOT an
+# asset: the compile phase builds it into the project's obj_dir each
+# build and the link phase consumes it via $BUILD({c_sources},...).
+start_obj   = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
+runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
 # hashes: NOT shipped — they depend on YOUR Turbo C distribution's exact
 # bytes. After copying the real files, generate and add:
-#   hashes = { start_obj = "sha256:...", main_obj = "sha256:...", runtime_lib = "sha256:..." }
-# via: <venv-python> -c "from crodev.assets import sha256_file; print(sha256_file(r'sdk\tc201\small\lib\c0s.obj'))"
+#   hashes = { start_obj = "sha256:...", runtime_lib = "sha256:..." }
 # Builds without a hashes table check existence only; with hashes, any
 # swapped/tampered lib fails the build.
 
-# baseline link: single-entry objects. Users extending to multi-source edit
-# their crodev.toml [model.phases].link (after init) to append {+asm_objs}
-# / {+c_objs} / {+extra_libs} — see toolchain.toml header comments.
-[phase_overrides.link]
-tool = "dosbox"
-args = ["-c", "d:\\tools\\tc201\\tlink.exe {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+[phase_overrides]
+# model 级特化：c_flags 是 model 唯一的差异维度（-ms）
+c_flags = "-ms"

@@ -307,28 +307,35 @@ class ProjectConfig:
 
 
 def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dict, dict, dict]:
-    """Return (tools, assets_resolved, frozen_phases) for a kit config pair.
+    """Seed a NEW-LAYOUT crodev.toml from a kit config pair (§4.2).
 
-    frozen_phases stores EXECUTABLE argv-of-argv: tool aliases in the merged
-    commands are expanded through the toolchain [tools] mapping (§4.2 "由
-    init 合并 toolchain + model 后固化"), matching what merge_configs
-    produces when the project's frozen phases are compared with tools_map.
+    Returns (tools, assets_resolved, frozen_phases):
+      tools   — the [tools] table verbatim (scalar definitions keep their
+                {references}; they resolve at the project's load time)
+      assets  — [model.assets] paths resolved to kit-root-absolute POSIX
+      frozen  — [phases] commands verbatim (token arrays / strings, with
+                {placeholders} unresolved — the project evaluates them
+                at ITS load time; nothing is frozen to concrete paths
+                anymore, user directive)
     """
-    effective = merge_configs(toolchain, model)
+    kit_root = Path(kit_root)
     tools = dict(toolchain.get("tools", {}))
+    assets = {}
+    for k, v in model.get("assets", {}).items():
+        if k == "hashes" or not isinstance(v, str):
+            continue
+        # keep sdk-root RELATIVE (user directive: load-time evaluation
+        # bakes values in — the build resolves sdk-relative paths to
+        # d:\ DOS form via the sdk check; baking kit-absolute paths
+        # would freeze F:\ into RSP files)
+        assets[k] = v
     frozen = {}
-    for name, phase in effective["phases"].items():
-        expanded = []
-        for cmd in phase.get("commands", []):
-            if cmd:
-                alias = cmd[0]
-                tool_path = tools.get(alias, alias)
-                expanded.append([tool_path] + list(cmd[1:]))
-            else:
-                expanded.append(cmd)
-        frozen[name] = expanded
-    assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
-              for k, v in model.get("assets", {}).items() if k != "hashes"}
+    for name, phase in toolchain.get("phases", {}).items():
+        if name == "order":
+            continue
+        cmds = phase.get("commands", []) if isinstance(phase, dict) else []
+        frozen[name] = [list(cmd) if isinstance(cmd, (list, tuple)) else cmd
+                        for cmd in cmds]
     return tools, assets, frozen
 
 

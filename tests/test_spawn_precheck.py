@@ -66,8 +66,7 @@ def make_kit(tmp_path: Path, *, with_run_phase: bool = False) -> Path:
         run_extra = textwrap.dedent("""\
 
             [phases.run]
-            tool = "dosbox"
-            args = ["-c", "copy /y {output} {output}.run"]
+            commands = [["dosbox", "-c", "copy /y {output} {output}.run"]]
         """)
     _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "toolchain.toml", textwrap.dedent(f"""\
         id = "fakec"
@@ -78,12 +77,10 @@ def make_kit(tmp_path: Path, *, with_run_phase: bool = False) -> Path:
         order = ["assemble", "link"{', "run"' if with_run_phase else ''}]
 
         [phases.assemble]
-        tool = "asm"
-        args = ["{{entry}}", "{{obj}}"]
+        commands = [["asm", "{{#asm_sources}}", "-o", "{{obj_dir}}/{{item_stem}}.obj"]]
 
         [phases.link]
-        tool = "dosbox"
-        args = []
+        commands = [["dosbox", "-c", "copy /y {{output}} {{output}}.run"]]
 {run_extra}
         [tools]
         asm = "tools/f_asm.bat"
@@ -108,7 +105,7 @@ def make_kit(tmp_path: Path, *, with_run_phase: bool = False) -> Path:
         model_marker = "MODEL: MEDIUM"
 
         [assets]
-        start_obj = "sdk/tools/fakec/lib/start.obj"
+        start_obj = "{(kit / "sdk/tools/fakec/lib/start.obj").as_posix()}"
         hashes = {{ start_obj = "{_sha(start_obj)}" }}
 
         [phase_overrides.link]

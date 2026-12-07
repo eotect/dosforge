@@ -69,16 +69,21 @@ def make_kit(tmp_path: Path, *, provision_asm: bool, provision_dosbox: bool = Tr
         order = ["assemble", "link"]
 
         [phases.assemble]
-        tool = "asm"
-        args = ["{{entry}}", "{{obj}}"]
+        commands = [["asm", "{{#asm_sources}}", "-o", "{{obj_dir}}/{{item_stem}}.obj"]]
 
         [phases.link]
-        tool = "dosbox"
-        args = []
+        commands = [["dosbox", "-c", "copy /b {{start_obj}} {{output}}"]]
 
         [tools]
-        asm = "tools/f_asm.bat"
-        dosbox = "tools/f_dosbox.bat"
+        asm_dir = "tools"
+
+        [tools.asm]
+        path = "{{asm_dir}}/f_asm.bat"
+        type = "windows"
+
+        [tools.dosbox]
+        path = "{{asm_dir}}/f_dosbox.bat"
+        type = "windows"
 
         [model_discovery]
         models_dir = "toolchains/fakec/models"
@@ -99,12 +104,11 @@ def make_kit(tmp_path: Path, *, provision_asm: bool, provision_dosbox: bool = Tr
         model_marker = "MODEL: MEDIUM"
 
         [assets]
-        start_obj = "sdk/tools/fakec/lib/start.obj"
+        start_obj = "{(kit / "sdk/tools/fakec/lib/start.obj").as_posix()}"
         hashes = {{ start_obj = "{_sha(start_obj)}" }}
 
-        [phase_overrides.link]
-        tool = "dosbox"
-        args = ["-c", "copy /b {{start_obj}} {{obj}} && copy /y {{obj}} {{output}}"]
+        [phase_overrides]
+        c_flags = "-mm"
     """))
     (kit / "sdk" / "tools" / "fakec" / "lib").mkdir(parents=True)
     (kit / "sdk" / "tools" / "fakec" / "lib" / "start.obj").write_bytes(start_obj)

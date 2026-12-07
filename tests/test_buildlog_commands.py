@@ -59,22 +59,23 @@ def make_kit(tmp_path: Path) -> Path:
     _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "toolchain.toml", textwrap.dedent(f"""\
         id = "fakec"
         display_name = "Fake C Toolchain"
-        config_version = "1.0.0"
+        config_version = "2.0.0"
 
         [phases]
         order = ["assemble", "link"]
 
         [phases.assemble]
-        tool = "asm"
-        args = ["{{entry}}", "{{obj}}"]
+        commands = [["asm", "{{#asm_sources}}", "-o", "{{obj_dir}}/{{item_stem}}.obj"]]
 
         [phases.link]
-        tool = "dosbox"
-        args = []
+        commands = [["dosbox", "-c", "copy /b {{start_obj}}+{{+asm_objects}} {{output}}"]]
 
         [tools]
         asm = "tools/f_asm.bat"
         dosbox = "tools/f_dosbox.bat"
+
+        [defines]
+        asm_objects = "$BUILD({{asm_sources}},+,{{obj_dir}},/\\\\.asm$/,.obj)"
 
         [model_discovery]
         models_dir = "toolchains/fakec/models"
@@ -83,7 +84,7 @@ def make_kit(tmp_path: Path) -> Path:
     _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "models" / "medium.toml", textwrap.dedent(f"""\
         id = "medium"
         display_name = "FakeC Medium"
-        config_version = "1.0.0"
+        config_version = "2.0.0"
         toolchain = "fakec"
 
         [abi]
@@ -95,12 +96,11 @@ def make_kit(tmp_path: Path) -> Path:
         model_marker = "MODEL: MEDIUM"
 
         [assets]
-        start_obj = "sdk/tools/fakec/lib/start.obj"
+        start_obj = "{(kit / "sdk/tools/fakec/lib/start.obj").as_posix()}"
         hashes = {{ start_obj = "{_sha(start_obj)}" }}
 
-        [phase_overrides.link]
-        tool = "dosbox"
-        args = ["-c", "copy /b {{start_obj}} {{obj}} && copy /y {{obj}} {{output}}"]
+        [phase_overrides]
+        c_flags = "-mm"
     """))
     (kit / "sdk" / "tools" / "fakec" / "lib").mkdir(parents=True)
     (kit / "sdk" / "tools" / "fakec" / "lib" / "start.obj").write_bytes(start_obj)

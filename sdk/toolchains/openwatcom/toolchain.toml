@@ -1,26 +1,54 @@
 # Open Watcom v2 toolchain definition (contract §9.1).
-# Tool binaries are user-supplied (§1.2), paths relative to this sdk/ root.
-# wasm runs natively on Windows; wlink runs inside DOSBox-X for DOS targets.
+# wasm runs natively on Windows; wlink runs inside DOSBox-X for DOS
+# targets. Tool binaries are user-supplied (§1.2), paths defined in
+# [tools] (sdk-root-relative).
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/
+# $DOSPATH）—— 见 tc201/toolchain.toml 头部说明。
+#
+# [phases] 是 init 播种新项目 crodev.toml 的种子（init 后用户全权）。
 
 id = "openwatcom"
 display_name = "Open Watcom v2"
-config_version = "1.0.0"
+config_version = "2.0.0"
+
+[tools]
+watcom_dir = "tools/openwatcom"
+dosbox_dir = "tools/dosbox-x"
+
+[tools.wasm]
+path = "{watcom_dir}/wasm.exe"
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.wlink]
+path = "{watcom_dir}/wlink.exe"
+type = "dos"
 
 [phases]
 order = ["assemble", "link"]
 
+# assemble：host 跑 wasm；{#asm_sources} 每源一条命令（装载期展开）
 [phases.assemble]
-tool = "wasm"
-args = ["-ms", "{entry}", "-fo={obj}"]
+commands = [
+  ["wasm", "{wasm_model}", "{#asm_sources}", "-fo={obj_dir}/{item_stem}.obj"],
+]
 
+# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ wlink @rsp
 [phases.link]
-tool = "dosbox"
-args = []
+commands = [
+  ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"],
+  ["dosbox", "-c", "{wlink} @{obj_dir}/link{xxx}.rsp"],
+]
 
-[tools]
-wasm = "tools/openwatcom/wasm.exe"
-wlink = "tools/openwatcom/wlink.exe"
-dosbox = "tools/dosbox-x/dosbox-x.exe"
+[defines]
+link_files = "{start_obj}+{+asm_objects},{output},,{runtime_lib}"
 
 [model_discovery]
 models_dir = "toolchains/openwatcom/models"

@@ -4,7 +4,7 @@
 # cdecl: the CALLER cleans the stack (add sp, 2*near-args).
 id = "large"
 display_name = "Turbo C Large"
-config_version = "1.0.0"
+config_version = "2.0.0"
 toolchain = "tc201"
 
 [abi]
@@ -20,11 +20,10 @@ model_marker = "MODEL: LARGE"
 
 [assets]
 # USER-SUPPLIED (contract §1.2) — copy from your Turbo C distribution:
-start_obj   = "tools/tc201/lib/c0l.obj"
-main_obj    = "tools/tc201/lib/main_l.obj"
-runtime_lib = "tools/tc201/lib/cl.lib"
-# add hashes after copying real files (see tc201/small/lib/README.txt)
+start_obj   = "{dos_sdk_path}/tools/tc201/lib/c0l.obj"
+runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cl.lib"
+# add hashes after copying real files (see tc201/models/small.toml)
 
-[phase_overrides.link]
-tool = "dosbox"
-args = ["-c", "tlink {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+[phase_overrides]
+# model 级特化：c_flags 是 model 唯一的差异维度（-ml）
+c_flags = "-ml"

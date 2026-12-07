@@ -191,10 +191,21 @@ def _cmder_ipc(op: str, arg: str, ipc_dir: Path, timeout: float) -> None:
         input_f.write_text(arg.replace("\n", "\r\n") + "\r\n",
                            encoding="utf-8")
 
-        # 2. wait for state -> busy (daemon accepted the command)
+        # 2. wait for state -> busy (daemon accepted the command).
+        # RACE NOTE: an INSTANT command (echo) can flip busy->idle
+        # between two polls — if output already carries a fresh
+        # exitcode marker, the command COMPLETED during the gap; accept
+        # it instead of failing.
+        saw_busy = False
         while time.monotonic() < deadline:
             if read_state() == "busy":
+                saw_busy = True
                 break
+            out_now = (output_f.read_text(encoding="utf-8",
+                                           errors="replace")
+                       if output_f.exists() else "")
+            if "[cmder] exitcode:" in out_now:
+                break  # already executed (fast path)
             time.sleep(0.1)
         else:
             raise CrodevError(
@@ -402,9 +413,14 @@ def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
     dosbox = tools.get("dosbox")
     if not dosbox:
         return False
+    if isinstance(dosbox, dict):  # new [tools.dosbox] table form
+        dosbox = dosbox.get("path", "")
+        if not dosbox:
+            return False
     p = Path(dosbox)
     if not p.is_absolute() and sdk_dir:
-        p = _resolve_tool_path(root, sdk_dir, dosbox)
+        real_sdk = resolve_sdk_dir(sdk_dir)
+        p = _resolve_tool_path(root, real_sdk, dosbox)
     return p.suffix.lower() == ".bat"
 
 
@@ -563,7 +579,10 @@ def _run_phase(
             rd = render_command(dosbox, define_map)
             dosbox = str(rd) if not isinstance(rd, list) else str(rd[0])
             if not Path(dosbox).is_absolute():
-                dosbox = str(_resolve_tool_path(root, sdk_dir, dosbox))
+                # _resolve_tool_path expects the SDK ROOT (kit_root/sdk),
+                # not the bare kit root — sdk_dir here may be kit_root
+                real_sdk = resolve_sdk_dir(sdk_dir) if sdk_dir else sdk_dir
+                dosbox = str(_resolve_tool_path(root, real_sdk, dosbox))
             argv = [dosbox]
             mount_args = dosbox_tbl.get("args", [])
             if isinstance(mount_args, list) and mount_args:
@@ -724,15 +743,15 @@ def resolve_config(root, kit_root=None):
                   if isinstance(v, str)}
     build_defines = cfg_data.get("build", {}).get("defines", {})
     random_cache: dict[str, str] = {}
-    define_map = expand_defines({**program_defs,
+    define_map = expand_defines({**cfg_data.get("sources", {}),
+                                 **program_defs,
                                  **tools_scalars,
                                  **implicit_defs,
                                  **model_strs,
                                  **build_strs,
                                  **(build_defines if isinstance(build_defines, dict) else {}),
                                  **tools_strs,
-                                 **cfg_data.get("define", {}),
-                                 **cfg_data.get("sources", {})},
+                                 **cfg_data.get("define", {})},
                                 random_cache=random_cache)
     eval_map = {**define_map,
                 **_build_mapping(cfg_data, model, define_map=define_map)}
@@ -835,7 +854,8 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # values. Precedence: define > tools > build (a define may rebind a
     # build field's alias but contract keys keep their [build] value in
     # the render mapping below).
-    project_tools = _nested(cfg_data, "toolchain", "tools")
+    # new layout: [tools] at top level; legacy fallback [toolchain.tools]
+    project_tools = dict(cfg_data.get("tools", {})) or _nested(cfg_data, "toolchain", "tools")
     build_strs = {k: v for k, v in cfg_data.get("build", {}).items()
                   if isinstance(v, str)}
     tools_strs = {k: v for k, v in (project_tools or {}).items()
@@ -889,15 +909,15 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     random_cache: dict[str, str] = {}
     # [sources] joins the evaluation chain (user directive: lists live
     # there; asm_objects = "$BUILD({asm_sources},...)" references them)
-    define_map = expand_defines({**program_defs,
+    define_map = expand_defines({**cfg_data.get("sources", {}),
+                                 **program_defs,
                                  **tools_scalars,
                                  **implicit_defs,
                                  **model_strs,
                                  **build_strs,
                                  **(build_defines if isinstance(build_defines, dict) else {}),
                                  **tools_strs,
-                                 **cfg_data.get("define", {}),
-                                 **cfg_data.get("sources", {})},
+                                 **cfg_data.get("define", {})},
                                 random_cache=random_cache)
     # every placeholder in every phase command must resolve from the
     # definition namespace BEFORE anything runs (runnability check,
@@ -959,7 +979,11 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         else:
             expanded_tools[name] = define_map.get(name, p)
     for name, tp in tools_strs.items():  # legacy [toolchain.tools] strings
-        expanded_tools.setdefault(name, define_map.get(name, tp))
+        # [tools] scalars that are DIRECTORY definitions (tcc_dir =
+        # d://tools/<toolchain>) are placeholders, not executables:
+        # only entries with an executable extension belong in the precheck
+        if Path(tp).suffix:
+            expanded_tools.setdefault(name, define_map.get(name, tp))
     _check_tools_available(root, sdk_dir, expanded_tools)
 
     # DOS-side view of definitions: sdk-relative tool paths become
@@ -985,6 +1009,15 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             if root_candidate.is_file():
                 dos_defs[k] = str(p.as_posix().replace("/", "\\"))
                 continue
+        else:
+            # absolute host path: map it INTO the mounted drives — an
+            # sdk-prefixed path becomes d:\<rest> (the sdk IS d:)
+            try:
+                rel = p.relative_to(sdk_dir)
+                dos_defs[k] = "d:\\" + rel.as_posix().replace("/", "\\")
+                continue
+            except ValueError:
+                pass
         dos_defs[k] = v
     # LOAD-TIME evaluation of phases (user directive: everything —
     # {name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH — resolves here;
@@ -1075,7 +1108,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.write_text("", encoding="utf-8", errors="replace")
     timeout = cfg_data["build"]["timeout_seconds"]
-    tools = _nested(cfg_data, "toolchain", "tools")
+    tools = dict(cfg_data.get("tools", {})) or _nested(cfg_data, "toolchain", "tools")
 
     phases_run: list[str] = []
     for phase_name, cmd_list in frozen_phases.items():  # raw placeholder argv
@@ -1140,6 +1173,8 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 if isinstance(v, dict):
                     return {k: _bs(x) for k, x in v.items()}
                 return [_bs(x) for x in v] if isinstance(v, list) else v
+            # dos_defs WIN: they carry the DOS-side forms (d:\...)
+            # for keys whose mapping value is a host-absolute path
             dos_mapping = {**_bs(mapping), **_bs(dos_defs)}
         if (is_dos
                 and _dosbox_is_host_fake(root, kit_root, tools)):
@@ -1307,7 +1342,9 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                             inner_list = (inner if isinstance(inner, list)
                                           else [inner])
                             for ic in inner_list:
-                                out_tokens += ["-c", f'"{ic}"']
+                                # DOS path form for inner commands too:
+                                # cmd's copy chokes on forward slashes
+                                out_tokens += ["-c", f'"{_to_dos_paths(ic)}"']
                             i += 2
                         else:
                             rt = render_command(tok, dos_mapping)
@@ -1405,6 +1442,32 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             if current:
                 groups.append(" ".join(current))
             rendered = groups
+            # "-c <inner>" pairs survive cmd's argument splitting ONLY
+            # quoted (the inner command has spaces); quote them here for
+            # the host-shell execution path (host fakes + native tools)
+            quoted: list[str] = []
+            for element in rendered:
+                toks = element.split(" ")
+                out_toks: list[str] = []
+                i = 0
+                while i < len(toks):
+                    t = toks[i]
+                    if t == "-c":
+                        # collect until the next bare "-c" token: the
+                        # whole chunk is ONE inner command — quote it so
+                        # cmd's argument splitting can't tear it apart
+                        j = i + 1
+                        chunk: list[str] = []
+                        while j < len(toks) and toks[j] != "-c":
+                            chunk.append(toks[j])
+                            j += 1
+                        out_toks += ["-c", '"' + " ".join(chunk) + '"']
+                        i = j
+                    else:
+                        out_toks.append(t)
+                        i += 1
+                quoted.append(" ".join(out_toks))
+            rendered = quoted
         # resolve EVERY command's executable to an absolute path ([tools]
         # paths are sdk-root-relative; the precheck guarantees existence).
         # DOS phases keep DOS-view paths (d:\tools\...): the exe runs

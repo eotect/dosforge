@@ -31,31 +31,39 @@ class TestCompilePhaseConfig:
         tc = load_toolchain(SDK, "tc201")
         assert "compile" in tc["phases"]["order"]
         compile_phase = tc["phases"]["compile"]
-        # DOS-side (dosbox); stub compiled via tcc and {main_src} placeholder
-        assert compile_phase["tool"] == "dosbox"
-        assert compile_phase["args"], "compile phase must have a real command"
-        joined = " ".join(compile_phase["args"])
-        assert "tcc" in joined.lower(), "stub is compiled with tcc"
-        assert "{main_src}" in joined, "stub source comes from [build].main_src"
+        # NEW layout: commands = token arrays; the dosbox -c inner command
+        # compiles {c_sources} via {c_cmd} (tcc)
+        cmds = compile_phase["commands"]
+        assert cmds, "compile phase must have a real command"
+        joined = " ".join(" ".join(c) if isinstance(c, list) else c
+                          for c in cmds)
+        assert "{c_cmd}" in joined and "{#c_sources}" in joined, (
+            "stub source comes from [sources].c_sources via {c_cmd}")
+        # tcc lives in the {c_cmd} definition (tools + defines)
+        defines = tc.get("defines", {})
+        assert "tcc" in defines.get("c_cmd", "").lower(), (
+            "stub is compiled with tcc")
 
     def test_compile_produces_main_s_obj_consumed_by_link(self):
-        """The compile phase produces the stub object (via {main_obj}) and
-        the link phase consumes it. Baseline link is single-entry; the
-        multi-source joins ({+asm_objs}/{+c_objs}/{+extra_libs}) are user
-        extensions documented in the kit template comments."""
-        m = load_model(SDK, "tc201", "small")
+        """The compile phase produces per-source .obj files under {obj_dir};
+        the link phase consumes them via $BUILD-derived asm_objects/
+        c_objects in link_files (load-time evaluated)."""
         tc = load_toolchain(SDK, "tc201")
-        joined = " ".join(tc["phases"]["compile"]["args"])
-        assert "{main_obj}" in joined, "copy step targets {main_obj}"
-        link_args = " ".join(m["phase_overrides"]["link"]["args"])
-        assert "{main_obj}" in link_args
+        link_cmds = " ".join(" ".join(c) if isinstance(c, list) else c
+                             for c in tc["phases"]["link"]["commands"])
+        assert "{link_files}" in link_cmds
+        defines = tc.get("defines", {})
+        assert "{c_objects}" in defines.get("link_files", ""), (
+            "link_files consumes c_objects")
+        assert "$BUILD(" in defines.get("c_objects", ""), (
+            "c_objects is a $BUILD transform of c_sources")
 
     def test_template_documents_multi_source_extension(self):
         """The kit template teaches users HOW to extend to multi-source
         (the template's job: help write crodev.toml)."""
         tc_text = (SDK / "toolchains" / "tc201" / "toolchain.toml").read_text(
             encoding="utf-8")
-        for marker in ("{#asm_sources}", "{+asm_objs}", "{+extra_libs}",
+        for marker in ("{#asm_sources}", "$BUILD", "{dos_sdk_path}",
                        "[sources]"):
             assert marker in tc_text, f"template must document {marker}"
 

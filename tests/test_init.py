@@ -28,20 +28,15 @@ class TestInit:
         proj = tmp_path / "p2"
         run_init(proj, kit_root=mock_kit, toolchain="mock", model="default")
         cfg = load_project(proj)
-        # tool alias expanded to the kit's tool paths
-        tools = cfg.data["toolchain"]["tools"]
-        assert tools["asm"].endswith("fake_asm.bat")
-        assert tools["dosbox"].endswith("fake_dosbox.bat")
-        # frozen phases are executable argv-of-argv (tool paths, not aliases)
-        assemble = cfg.data["model"]["phases"]["assemble"]
-        assert assemble[0][0].endswith("fake_asm.bat")
-
-    def test_config_hashes_written(self, mock_kit, tmp_path):
-        proj = tmp_path / "p3"
-        run_init(proj, kit_root=mock_kit, toolchain="mock", model="default")
-        cfg = load_project(proj)
-        assert cfg.data["toolchain"]["config_hash"].startswith("sha256:")
-        assert cfg.data["model"]["config_hash"].startswith("sha256:")
+        # NEW layout: [tools] table verbatim (aliases keep {references};
+        # they resolve at the PROJECT's load time, not at init)
+        tools = cfg.data["tools"]
+        assert tools["asm"]["path"].endswith("fake_asm.bat")
+        assert tools["dosbox"]["path"].endswith("fake_dosbox.bat")
+        # phases are seeded VERBATIM (token arrays with {placeholders}
+        # — user directive: load-time evaluation happens in the project)
+        assemble = cfg.data["build"]["phases"]["assemble"]
+        assert assemble[0][0] == "asm"
 
     def test_skeleton_copied(self, mock_kit, tmp_path):
         proj = tmp_path / "p4"

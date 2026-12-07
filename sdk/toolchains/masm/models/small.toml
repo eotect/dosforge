@@ -3,7 +3,7 @@
 # For C interop MASM has PROTO/INVOKE which handles the cdecl protocol.
 id = "small"
 display_name = "MASM Small (DOS)"
-config_version = "1.0.0"
+config_version = "2.0.0"
 toolchain = "masm"
 
 [abi]
@@ -19,13 +19,11 @@ model_marker = "MODEL: SMALL"
 
 [assets]
 # USER-SUPPLIED — if linking against TC runtime (e.g. printf), copy TC's
-# c0s.obj/cs.lib here; if pure MASM (no C lib), set both to the same dummy
-# object or drop them from the link args in [phase_overrides.link].
+# c0s.obj/cs.lib into tools/masm/lib/; if pure MASM (no C lib), set both
+# to a dummy object or edit the project's link_files definition.
 start_obj   = "tools/masm/lib/c0s.obj"
-main_obj    = "tools/masm/lib/main_s.obj"
 runtime_lib = "tools/masm/lib/cs.lib"
 # add hashes after copying real files
 
-[phase_overrides.link]
-tool = "dosbox"
-args = ["-c", "link16 {start_obj}+{main_obj}+{obj},{output},{map}, {runtime_lib}"]
+[phase_overrides]
+# model 级特化：无（MASM 用 .MODEL 源内指令，无编译器 flags 维度）

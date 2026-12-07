@@ -92,7 +92,14 @@ def evaluate(text, resolved: dict, random_cache: dict | None = None,
         ref_name_m = PLACEHOLDER_RE.fullmatch(ref)
         if ref_name_m:
             val = resolved.get(ref_name_m.group(2), "")
-            items = ([str(x) for x in val] if isinstance(val, list)
+            # list ELEMENTS may be definition references
+            # (asm_sources = ["{entry}", ...]) — resolve bare {name}
+            # inside each item against resolved
+            def _res_item(x):
+                return PLACEHOLDER_RE.sub(
+                    lambda mm: str(resolved.get(mm.group(2), mm.group(0))),
+                    str(x))
+            items = ([_res_item(x) for x in val] if isinstance(val, list)
                      else [_to_str(val)])
         else:
             items = [_to_str(resolved.get(ref.strip("{}"), ref))]

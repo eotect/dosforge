@@ -1,50 +1,84 @@
 # Turbo C 2.01 toolchain definition (contract §9.1).
-# Tool binaries are user-supplied (§1.2) and live under this sdk/ tree —
-# paths are relative to the sdk root (the kit_root used at init/build).
-# nasm runs natively on Windows (ADR-001); tlink runs inside DOSBox-X.
 #
-# Phases below are the SINGLE-ENTRY baseline (contract §7.3). The template
-# helps users write crodev.toml; users EXTEND their project's [sources]
-# table and [model.phases] (after init, via upgrade-model-config) for
-# multi-file builds:
+# 新架构（装载期求值）：工具与路径定义在 [tools]（表 = 工具实例，
+# type = windows/dos/internal；标量 = 普通定义）。占位符在配置装载
+# 时全部求值、结果定稿：
+#   {name}   定义替换（列表值空格连接）
+#   {+name}  '+' 连接（tlink 目标列表）
+#   {#name}  repeat：整条命令按列表展开，{item}/{item_stem} 取项
+#   {xxx}    随机名（长度 = x 个数；写入与引用自动同名）
+#   $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE)
+#            列表变换：join + 前缀 + 正则替换（尾参可省）
+#   $DOSPATH(text)  斜杠转 DOS 形态
+#
+# 下面的 [phases] 是 init 播种新项目 crodev.toml 的种子（init 后
+# 用户全权，可自由改写）。多源扩展示范（nasmtc2 场景）：
 #   [sources]
-#   asm_sources = ["a.asm", "b.asm"]          # {#asm_sources} repeats per file
-#   c_sources   = ["f1.c", "f2.c"]            # {c_objs} space-joined
-#   extra_libs  = ["libs/foo.lib"]            # {+extra_libs} '+'-joined
-#   link 里插入目标列表：{+asm_objs} / {+c_objs} / {+extra_libs}
-# Placeholders: {name} space-join, {+name} '+'-join, {#name} repeat with
-# {item}/{item_stem}.
+#   asm_sources = ["{entry}", "liba.asm", "libb.asm"]
+#   c_sources   = ["{main}", "f1.c", "f2.c"]
+#   asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
+#   link_files  = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
 id = "tc201"
 display_name = "Turbo C 2.01"
-config_version = "1.0.0"
+config_version = "2.0.0"
+
+[tools]
+# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
+# builder 内建）。标量键同时是普通定义（dosbox_dir 等可被引用）。
+dosbox_dir = "tools/dosbox-x"
+nasm_dir = "tools/nasm"
+tcc_dir = "{dos_sdk_path}/tools/tc201"
+
+[tools.nasm]
+path = "{nasm_dir}/nasm.exe"
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+# 挂载是数据（用户指令）：args 模板即挂载方式，{sdk_dir}/{work_dir}
+# 等由程序注入
+args = ["-c", "mount {sdk_drive} {sdk_dir}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
+
+[tools.tcc]
+path = "{tcc_dir}/tcc.exe"
+type = "dos"
+
+[tools.tlink]
+path = "{tcc_dir}/tlink.exe"
+type = "dos"
 
 [phases]
 order = ["assemble", "compile", "link"]
 
+# assemble：host 跑 nasm；{#asm_sources} 每源一条命令（装载期展开）
 [phases.assemble]
-tool = "nasm"
-args = ["-f", "obj", "{entry}", "-o", "{obj}"]
+commands = [
+  ["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"],
+]
 
-# compile: C stub (main.c via [build].main_src) + all user C sources
-# ({c_sources} space-joined — tcc accepts multiple files in one pass);
-# objects land in c:\{obj_dir}; then copy the stub product to {main_obj}
+# compile：DOS 跑 tcc；{c_cmd} 定义引用（cmd = "{tcc} {c_flags} -c -n{obj_dir}"）
 [phases.compile]
-tool = "dosbox"
-args = ["-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {c_sources}",
-        "-c", "d:\\tools\\tc201\\tcc.exe -ms -c -nc:\\{obj_dir} {main_src}",
-        "-c", "copy /y c:\\{obj_dir}\\main.obj {main_obj} >nul"]
+commands = [
+  ["dosbox", "-c", "{c_cmd} {#c_sources}"],
+]
 
+# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ tlink @rsp
 [phases.link]
-tool = "dosbox"
-args = []
+commands = [
+  ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"],
+  ["dosbox", "-c", "{tlink} @{obj_dir}/link{xxx}.rsp"],
+]
 
-[tools]
-nasm = "tools/nasm/nasm.exe"
-dosbox = "tools/dosbox-x/dosbox-x.exe"
-# extra DOSBox options: without a config dosbox-x may prompt for a workdir
-# dialog; point -conf at your dosbox-x.conf (edit per machine)
-dosbox_args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf"
+[defines]
+asm_cmd = "{nasm} -f obj"
+c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
+link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
 [model_discovery]
 models_dir = "toolchains/tc201/models"

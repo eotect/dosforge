@@ -56,9 +56,11 @@ def run_init(
     # an argv array with the tool alias resolved to its path
     tools, assets_pre, frozen_phases = _freeze_expansion(kit_root, tc, m)
 
-    # asset paths are kit-relative in the model config; freeze them resolved
-    assets = {k: str((kit_root / v).as_posix()) if not Path(v).is_absolute() else str(Path(v).as_posix())
-              for k, v in m.get("assets", {}).items() if k != "hashes"}
+    # asset paths stay sdk-root RELATIVE (user directive: load-time
+    # evaluation bakes values into defines — the build resolves
+    # sdk-relative paths to d:\ DOS form via the sdk check)
+    assets = {k: v for k, v in m.get("assets", {}).items()
+              if k != "hashes" and isinstance(v, str)}
 
     sdk_dir = resolve_sdk_dir(kit_root)
     tc_path = sdk_dir / "toolchains" / toolchain / "toolchain.toml"
@@ -68,7 +70,23 @@ def run_init(
     # build/, out/ NOT pre-created: they are defined in crodev.toml
     # ([build].obj_dir / output) and created on demand at build time.
 
-    output = tc.get("phases", {}).get("link", {}).get("args", [])
+    # NEW-LAYOUT seed (user directive): [tools] table verbatim (type/
+    # path/args + scalar definitions), [build] with phases, defines from
+    # the kit, [sources] empty for the user to grow. No config_hash —
+    # the user owns crodev.toml after init.
+    def _dos_ref(rel: str) -> str:
+        """sdk-root-relative path -> {dos_sdk_path}/<rel> definition;
+        kit-absolute paths pass through verbatim."""
+        if not rel:
+            return ""
+        if Path(rel).is_absolute():
+            return rel
+        return "{dos_sdk_path}/" + rel
+
+    defines = dict(tc.get("defines", {}))
+    for k, v in m.get("phase_overrides", {}).items():
+        if isinstance(v, (str, list)):
+            defines[k] = v
     data = {
         "schema_version": "2.0",
         "kit_root": str(kit_root.resolve().as_posix()),
@@ -77,47 +95,48 @@ def run_init(
             "description": "",
             "tool_version": "0.1.0",
         },
+        "path": {
+            "dos_sdk_drive": "d",
+            "dos_sdk_path": "{dos_sdk_drive}:/",
+            "dos_work_drive": "c",
+            "default": {"require_ascii": True, "require_short": False,
+                        "forbid_spaces": True},
+            "dos": {"require_ascii": True, "require_short": False,
+                    "forbid_spaces": True},
+        },
         "toolchain": {
             "id": toolchain,
             "config_version": tc.get("config_version", "1.0.0"),
-            "config_hash": sha256_file(tc_path),
         },
+        "tools": tools,
         "model": {
             "id": model,
             "config_version": m.get("config_version", "1.0.0"),
-            "config_hash": sha256_file(m_path),
+            # assets as DEFINITIONS verbatim (sdk-root-relative) —
+            # the build's dos_defs maps them to d:\ DOS form via the
+            # sdk-candidate check
+            "start_obj": assets.get("start_obj", ""),
+            "runtime_lib": assets.get("runtime_lib", ""),
         },
         "build": {
             "entry": "asm_main.asm",
-            "obj": "build/asm_main.obj",
-            "output": "out/app.exe",
-            "log": "build/build.log",
+            "main": "main.c",
+            "obj_dir": "build",
+            "out_dir": "out",
+            "output": "{out_dir}/app.exe",
+            "log": "{obj_dir}/build.log",
             "timeout_seconds": 60,
-            "sentinels": {"ok": "build.ok", "err": "build.err", "exitcode": "exitcode.txt"},
-            # C stub product path (compile phase output, consumed by link's
-            # {main_obj}); kit assets stay in [model.assets]
-            "main_obj": "main_s.obj",
-        },
-        "path": {"require_ascii": True, "require_short": False, "forbid_spaces": True},
-        "toolchain": {
-            "id": toolchain,
-            "config_version": tc.get("config_version", "1.0.0"),
-            "config_hash": sha256_file(tc_path),
-            "tools": tools,
-        },
-        "model": {
-            "id": model,
-            "config_version": m.get("config_version", "1.0.0"),
-            "config_hash": sha256_file(m_path),
-            "assets": assets,
+            "sentinels": {"ok": "build.ok", "err": "build.err",
+                          "exitcode": "exitcode.txt"},
+            "defines": defines,
+            "hooks": {"pre_build": "", "post_build": ""},
             "phases": frozen_phases,
         },
-        "hooks": {"pre_build": "", "post_build": ""},
         # user-editable source lists (§7.3 ext): {name}/{+name}/{#name}
-        # placeholders render these; grow by appending filenames
-        "sources": {"asm_sources": [], "c_sources": [], "extra_libs": []},
+        # placeholders resolve these at load time; grow by appending files
+        "sources": {"asm_sources": ["{entry}"], "c_sources": ["{main}"],
+                    "extra_libs": []},
     }
-    # de-duplicate the top-level keys (dict literal above merged them already)
 
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
 
@@ -142,11 +161,11 @@ def run_init(
     else:
         template_dst.write_text(f"; {m['template']['model_marker']}\nbits 16\n", encoding="utf-8")
 
-    # copy the C-side launch stub source (§8.1) when the toolchain has a
-    # compile phase that references main.c — it is the user's editable part
+    # copy the C-side launch stub source (§8.1) when the toolchain ships
+    # one — the seeded [sources].c_sources references {main}
     sdk_dir = resolve_sdk_dir(kit_root)
     stub_src = sdk_dir / "tools" / toolchain / "main.c"
-    if stub_src.is_file() and "main.c" in str(_frozen_phases_text(frozen_phases)):
+    if stub_src.is_file():
         shutil.copy2(stub_src, project_dir / "main.c")
 
     # build/, out/ are NOT created here: they are defined in crodev.toml

@@ -40,7 +40,9 @@ class TestT10NewToolchainViaConfigOnly:
                     "if \"%~1\"==\"-c\" (\r\n"
                     "  call %~2 || exit /b 1\r\n"
                     ")\r\nshift\r\ngoto loop\r\n"
-                    ":done\r\nexit /b 0\r\n")
+                    ":done\r\n"
+                    'if exist out\\app.exe type nul > build\\build.ok\r\n'
+                    "exit /b 0\r\n")
         _write_crlf(kit / "tools" / "f_asm.bat",
                     "@echo off\r\nif \"%~2\"==\"\" exit /b 2\r\n"
                     "type nul > \"%~2\"\r\nexit /b 0\r\n")
@@ -57,12 +59,10 @@ class TestT10NewToolchainViaConfigOnly:
             order = ["assemble", "link"]
 
             [phases.assemble]
-            tool = "asm"
-            args = ["{{entry}}", "{{obj}}"]
+            commands = [["asm", "{{#asm_sources}}", "{{obj_dir}}/{{item_stem}}.obj"]]
 
             [phases.link]
-            tool = "linker"
-            args = []
+            commands = [["linker", "-c", "copy /b {{start_obj}} {{output}}"]]
 
             [tools]
             asm = "{asm}"
@@ -88,12 +88,8 @@ class TestT10NewToolchainViaConfigOnly:
             model_marker = "MODEL: MEDIUM"
 
             [assets]
-            start_obj = "sdk/fakec/medium/lib/start.obj"
+            start_obj = "{(kit / "sdk/fakec/medium/lib/start.obj").as_posix()}"
             hashes = {{ start_obj = "{_sha(b'FAKEC-START')}" }}
-
-            [phase_overrides.link]
-            tool = "dosbox"
-            args = ["-c", "copy /b {{start_obj}} {{obj}} && copy /y {{obj}} {{output}}"]
         """))
         # its assets + template
         (kit / "sdk" / "fakec" / "medium" / "lib").mkdir(parents=True)

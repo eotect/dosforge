@@ -44,12 +44,12 @@ def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
     m_path = sdk_dir / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
 
     def edit(d: dict) -> dict:
-        d["toolchain"]["tools"] = tools
-        d["toolchain"]["config_hash"] = sha256_file(tc_path)
-        d["model"]["assets"] = assets
-        # [model.phases] is USER-OWNED build composition (§4.3): init seeds
-        # it from the kit; upgrade never overwrites user phase edits
-        d["model"]["config_hash"] = sha256_file(m_path)
+        # NEW layout (user directive): [tools] at top level, assets
+        # flattened into [model]; no config_hash (user owns the toml
+        # after init — upgrade only refreshes kit-sourced fields)
+        d["tools"] = tools
+        d.setdefault("model", {})["start_obj"] = assets.get("start_obj", "")
+        d["model"]["runtime_lib"] = assets.get("runtime_lib", "")
         return d
 
     write_project(root, edit(data))

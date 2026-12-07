@@ -3,19 +3,39 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "toolchain.toml (contract §9.1)",
   "type": "object",
-  "required": ["id", "display_name", "config_version", "phases", "tools"],
+  "required": [
+    "id",
+    "display_name",
+    "config_version",
+    "phases",
+    "tools"
+  ],
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-    "display_name": {"type": "string", "minLength": 1},
-    "config_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "config_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
     "phases": {
       "type": "object",
-      "required": ["order"],
+      "required": [
+        "order"
+      ],
       "properties": {
         "order": {
           "type": "array",
           "minItems": 1,
-          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
         }
       },
       "additionalProperties": {
@@ -24,8 +44,17 @@
           "commands": {
             "type": "array",
             "items": {
-              "type": "array",
-              "items": {"type": "string"}
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "string"
+                }
+              ]
             }
           }
         }
@@ -33,13 +62,67 @@
     },
     "tools": {
       "type": "object",
-      "required": ["dosbox"],
-      "additionalProperties": {"type": "string"}
+      "required": [],
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "windows",
+                  "dos",
+                  "internal"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "path",
+              "type"
+            ]
+          }
+        ]
+      }
+    },
+    "defines": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     },
     "model_discovery": {
       "type": "object",
-      "required": ["models_dir"],
-      "properties": {"models_dir": {"type": "string"}}
+      "required": [
+        "models_dir"
+      ],
+      "properties": {
+        "models_dir": {
+          "type": "string"
+        }
+      }
     }
   }
 }

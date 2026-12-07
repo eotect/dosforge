@@ -1,10 +1,11 @@
-# cmder daemon model
-# This model provides phases for executing DOS commands via cmder daemon
-
+# cmder daemon model.
+# cmder is a DOS command executor, not a compiler — the model exists for
+# schema compliance; the C sources / rsp / phases live in the USER's
+# crodev.toml (utils/cmder is the reference project).
 id = "daemon"
 display_name = "cmder daemon mode"
 toolchain = "cmder"
-config_version = "1.0.0"
+config_version = "2.0.0"
 
 # Minimal ABI for cmder (not a traditional compiler)
 [abi]
@@ -14,39 +15,17 @@ extern_call_instruction = "call near"
 stack_cleanup_unit = 2
 notes = "cmder is a DOS command executor, not a compiler"
 
-# Template for the asm stub (minimal)
+# No asm template: cmder projects are C projects (cmder.c + compile via
+# tcc through the daemon). The marker still gates model identity.
 [template]
-path = "toolchains/cmder/daemon/template/asm_main.asm"
+path = "toolchains/cmder/models/daemon.asm"
 model_marker = "MODEL: CMDER"
 
 [assets]
-# Provide dummy asset paths for schema compliance
-# These are not actually used by cmder
-start_obj = "tools/cmder/dummy.obj"
-main_obj = "tools/cmder/dummy.obj"
+# Dummy asset paths for schema compliance — not used by cmder.
+start_obj   = "tools/cmder/dummy.obj"
+main_obj    = "tools/cmder/dummy.obj"
 runtime_lib = "tools/cmder/dummy.lib"
 
-# Override phases to match toolchain definitions (for frozen phases comparison)
-[phase_overrides.dos_prepare]
-commands = [
-  ["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "start cmder\\cmder.exe -q"]
-]
-
-[phase_overrides.dos_execute]
-commands = [
-  ["cmder_ctrl", "execute", "{cmd}"]
-]
-
-[phase_overrides.dos_status]
-commands = [
-  ["cmder_ctrl", "status"]
-]
-
-[phase_overrides.dos_exit]
-commands = [
-  ["cmder_ctrl", "exit"]
-]
-
-[placeholders]
-# {cmd} - the DOS command to execute (required by user)
-cmd = { type = "string", required = true, description = "DOS command to execute" }
+[phase_overrides]
+# model 级特化：无（cmder 无编译器 flags 维度）
