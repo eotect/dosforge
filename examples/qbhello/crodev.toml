@@ -22,12 +22,12 @@ require_short = false
 forbid_spaces = true
 
 [toolchain]
-id = "pds71"
+id = "qbx71"
 config_version = "2.0.0"
 
 [tools]
 dosbox_dir = "tools/dosbox-x"
-pds_dir = "{dos_sdk_path}/tools/pds71"
+qbx_dir = "{dos_sdk_path}/tools/qbx71"
 
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
@@ -35,30 +35,31 @@ type = "windows"
 args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
 
 [tools.devel]
-path = "$DOSPATH(set PATH={pds_dir};%PATH%)"
+path = "$DOSPATH(set PATH={qbx_dir};%PATH%)"
 type = "dos"
+file = false
 
 [tools.bc]
-path = "{pds_dir}/bc.exe"
+path = "{qbx_dir}/bc.exe"
 type = "dos"
 
 [tools.link]
-path = "{pds_dir}/link.exe"
+path = "{qbx_dir}/link.exe"
 type = "dos"
 
 [tools.lib]
-path = "{pds_dir}/lib.exe"
+path = "{qbx_dir}/lib.exe"
 type = "dos"
 
 [tools.qbx]
-path = "{pds_dir}/qbx.exe"
+path = "{qbx_dir}/qbx.exe"
 type = "dos"
 
 [model]
 id = "near"
 config_version = "2.0.0"
-standalone_lib = "{pds_dir}/bcl71enr.lib"
-runtime_lib = "{pds_dir}/brt71enr.lib"
+standalone_lib = "{qbx_dir}/bcl71enr.lib"
+runtime_lib = "{qbx_dir}/brt71enr.lib"
 
 [build]
 entry = "hello.bas"
@@ -75,11 +76,12 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-bc_cmd = "{bc} /O /Fs /FPi"
+strings_flag = ""
+bc_cmd = "{bc} /O {strings_flag} /FPi"
 link_cmd = "{link}"
 bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\.bas$/,.obj)"
-link_files = "{bas_objects},{output},,{standalone_lib}"
-strings_flag = "/Fs"
+link_rsp = "{obj_dir}/link.rsp"
+link_files = "{bas_objects}\\n{output}\\n\\n{standalone_lib}\\n;"
 
 [build.hooks]
 pre_build = ""
@@ -87,7 +89,8 @@ post_build = ""
 
 [build.phases]
 compile = [["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\{item_stem}.obj;"]]
-link = [["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"], ["dosbox", "-c", "{link_cmd} @{obj_dir}/link{xxx}.rsp"]]
+link = [["write_file", "--dos", "--ansi", "{link_rsp}", "$DOSPATH({link_files})"], ["dosbox", "-c", "{link_cmd} @{link_rsp}"]]
+run = [["dosbox", "-c", "{output}"]]
 
 # [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
 #   {#asm_sources} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名

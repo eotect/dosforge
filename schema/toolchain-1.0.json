@@ -87,6 +87,11 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "file": {
+                "type": "boolean",
+                "default": true,
+                "description": "false = path is NOT a binary (shell snippet / DOS command); skips the existence precheck"
               }
             },
             "required": [

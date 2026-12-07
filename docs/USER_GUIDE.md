@@ -11,7 +11,7 @@
 
 crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
 
-仓库自带的 sdk/ 已含四套 toolchain 定义（tc201: small/large、cmder: daemon、openwatcom: small/flat、masm: small）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
+仓库自带的 sdk/ 已含五套 toolchain 定义（tc201: small/large、cmder: daemon、openwatcom: small/flat、masm: small、qbx71: near/far——QuickBASIC Extended 7.1）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
 
 ## 0.1 前置条件（用户自备，契约 §1.2）
 
@@ -271,6 +271,8 @@ extra_libs  = []                              # 额外库（链接时追加）
 <venv-python> ..\crodev.py clean      # 删 build/ 与 out/；绝不写 crodev.toml
 ```
 
+**build 与 run 的分工**：build 的 DOS 命令走脚本（.bat：每条命令 `>> build.log` 捕获输出 + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；`run <dos-tool>` 直连（命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、**无 timeout**——想跑多久都行）。`write_file`/`cmder_ctrl` 是 builder 内建，不进脚本。判定启动者的依据是命令的**第一个 token**（工具引用，展开后反查 [tools.X]）。
+
 **失败时 crodev 会自动打印 build/build.log 的内容**（契约 §12），先读它。常见错误速查：
 
 | 错误码 | 含义 | 排查方向 |
@@ -306,7 +308,7 @@ dos_exit    = [["cmder_ctrl", "exit"]]                      # 关 daemon → box
 - `cmder_ctrl send <cmd>`：`.` 前缀进 input.txt，daemon 裸 `system()` 执行，输出在 DOS 控制台（适合 echo/pause 这类交互提示）
 - `cmder_ctrl status` / `exit`：查询状态 / 优雅关闭
 
-多行命令用 `\n` 或 `\\n` 分隔（两种写法都接受，装载期归一）；`write_file` 选项独立可组合：`--dos`/`--unix`（换行）+ `--ansi`/`--utf8`（编码）+ `--verbose`（打印 dos 视角路径）。
+多行命令用 `\n` 或 `\\n` 分隔（两种写法都接受，装载期归一）；`write_file` 选项独立可组合：`--dos`/`--unix`（换行）+ `--ansi`/`--utf8`（编码）+ `--verbose`（打印 dos 视角路径）。write_file 的每个内容 token 写一行；token 内的 `\n`（真换行与字面反斜杠-n 两种形态）也会拆行——`{link_files}` 一类的多行字符串单 token 即可。`[tools.X]` 加 `file = false` 声明 path 不是二进制（如 DOS shell 片段 `set PATH=...`），跳过存在性 precheck。
 
 参考项目：`utils/cmder/`（cmder 自举——用 daemon 编译 daemon 自己）。
 
@@ -327,8 +329,13 @@ DOS 侧脚本由 crodev 生成并保证：开头删三个哨兵→所有输出�
 
 ```
 crodev [--json] init <dir> --toolchain <id> --model <id> --kit-root <path>
-crodev [--json] build | run | clean | verify          （项目目录内执行）
+crodev [--json] build | clean | verify                （项目目录内执行）
+crodev [--json] run                                   （build + run phase）
+crodev [--json] run <tool> [args...]                  （工具启动器：dos 工具 direct argv 直连，无 timeout）
+crodev [--json] run phase:<name>                      （运行单个 phase）
+crodev [--dryrun] run ...                             （干跑：打印最终 argv/脚本，不执行）
 crodev [--json] resolve                               （输出全定稿 crodev.toml）
+crodev [--json] export <file>                         （导出全定稿配置为新 toml + schema 校验）
 crodev [--json] list-toolchains --kit-root <path>
 crodev [--json] list-models --toolchain <id> --kit-root <path>
 crodev [--json] upgrade-model-config                  （刷新 [tools]/[model] 资产字段）

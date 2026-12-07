@@ -1,0 +1,27 @@
+# BASIC QBX 7.1 far-strings model (/Fs).
+# strings live in far memory — total string space limited only by RAM;
+# BC flag /Fs (far-string support), linked with the *EFR (English Far)
+# stand-alone library.
+id = "far"
+display_name = "BASIC QBX 7.1 Far Strings"
+config_version = "2.0.0"
+toolchain = "qbx71"
+
+[abi]
+pointer_width = 16
+return_instruction = "retf"
+extern_call_instruction = "call far"
+stack_cleanup_unit = 2
+notes = "远字符串（/Fs = far-strings support）；字符串空间只受 RAM 限制；独立 exe 用 BCL71EFR.LIB"
+
+[template]
+path = "toolchains/qbx71/far/template/hello.bas"
+model_marker = "' MODEL: FAR"
+
+[assets]
+standalone_lib = "{qbx_dir}/bcl71efr.lib"
+runtime_lib = "{qbx_dir}/brt71efr.lib"
+
+[phase_overrides]
+# /Fs = far-strings support（用户实测权威结论；不存在 /Ff 参数）
+strings_flag = "/Fs"

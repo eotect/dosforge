@@ -1,17 +1,18 @@
 # crodev — DOS 汇编开发工作台（cross developing）
 
-Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Windows 原生运行）与编译/链接/运行（DOSBox-X 内），支持多 toolchain（tc201 / cmder / openwatcom / masm）× 多内存模型。**架构已实现并通过全量测试**（pytest 47+ / T-01~T-12 / nasmtc 5678B、nasmtc2 2344B 真机构建）。
+Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Windows 原生运行）与编译/链接/运行（DOSBox-X 内），支持多 toolchain（tc201 / cmder / openwatcom / masm / qbx71）× 多内存模型。**架构已实现并通过全量测试**（pytest 47+ / T-01~T-12 / nasmtc 5678B、nasmtc2 2344B、qbhello 4956B（近串）/ cmder.exe 15752B 真机构建）。
 
 ## 架构契约
 
 - 软件架构.md（v2.0）是唯一架构契约，实现与之冲突时以它为准；遇未覆盖情况选"配置化、零硬编码、显式迁移"方向的方案，并补充 ADR。
 - 任何配置字段变更必须同步更新 JSON Schema 与 软件架构.md（三者一致是验收标准）。
-- 当前生效的 ADR 增补：ADR-012（装载期求值）——所有展开（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）在配置装载时一次定稿；render_command 只做纯文本替换。
+- 当前生效的 ADR 增补：ADR-012（装载期求值）——所有展开（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）在配置装载时一次定稿；ADR-013（preprocess 唯一求值点）——resolve/build/run 共享 resolve_config 单一装载链，执行路径零解析（CLI args 在 run_target 一次求值）；list argv 全链（shell=False，CRT 处理引号，无手工折叠）；run 无 timeout（用户指令）。
 
 ## 核心决策（ADR，不得违反）
 
-- 汇编器 Windows 原生运行；链接与运行固定走 DOSBox-X（`-c` 注入 mount/脚本，`exit` 收尾，超时强杀判失败），DOS 侧脚本由 Python 生成。
+- 汇编器 Windows 原生运行；编译/链接固定走 DOSBox-X。**build 走脚本**（Python 生成 .bat：命令 + `>> build.log` 输出捕获 + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；**run 直连**（dos 工具 direct argv：命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、**无 timeout**）。
 - 成败判定只看哨兵文件（build.ok / build.err / exitcode.txt），绝不依赖 DOSBox 退出码或 stdout。
+- **命令级判定**：phase 里启动 dosbox / dos 工具的命令走脚本；write_file / cmder_ctrl（internal）builder 内建执行不进脚本；windows 工具 host 直跑。dosbox 是容器——无论声明什么 type，build 里启动它 = DOS 语义。
 - main.c 固定为只 `call asm_main` 的启动桩；新架构下由 compile phase 在 build 时现编（不再预编译进 kit）。
 - **装载期求值**：crodev.toml 的定义自上而下依次展开、一次定稿；`crodev resolve` 输出全定稿配置（可替换原文件）。
 - **[tools] = 工具实例表兼定义空间**：type = windows/dos/internal 决定执行方式与路径转换；[tools.X].path 隐式注册定义 X。
@@ -28,11 +29,11 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 
 ## 代码结构（已实现）
 
-- 入口 `crodev.py`（argparse：init/build/run/clean/verify/upgrade-model-config/migrate-model/migrate-toolchain/list-toolchains/list-models/set/resolve，全部支持 --json）。
+- 入口 `crodev.py`（argparse：init/build/run/clean/verify/upgrade-model-config/migrate-model/migrate-toolchain/list-toolchains/list-models/set/resolve/export，全部支持 --json；全局 --dryrun）。`run <tool> [args...]`（工具实例启动器，dos 工具 direct argv）、`run phase:<name>`（单 phase）、`run`（原 build+run）、`export <file>`（preprocess 全展开导出为新 toml）、`--dryrun run ...`（打印最终 argv/脚本，与真实执行单一来源）。
 - `crodev/`：config（加载/schema/合并/播种）、phase（装载期求值引擎 evaluate/expand_defines + 纯文本 render_command）、builder（run_build/resolve_config/_run_phase/cmder IPC）、dosbox、sentinel、migrate、init、writer、assets、template、pathpolicy、errors、schema、cli。
 - `schema/`（crodev-2.0 / toolchain-1.0 / model-1.0，支持 [tools.X] 表与 [defines]）。
-- `sdk/toolchains/{tc201,cmder,openwatcom,masm}/`（新布局定义）；`sdk/tools/`（用户自备工具 + cmder daemon + dosbox-x.conf）。
-- `examples/nasmtc`（单源基线 5678B）、`examples/nasmtc2`（多源 $BUILD 演示 2344B）、`utils/cmder`（daemon 自举）。
+- `sdk/toolchains/{tc201,cmder,openwatcom,masm,qbx71}/`（新布局定义；qbx71 = QuickBASIC Extended 7.1，near = BC 默认无旗标、far = /Fs far-strings support，**无 /Ff**）；`sdk/tools/`（用户自备工具 + cmder daemon + dosbox-x.conf；[tools.X] `file = false` 声明非二进制 path，跳过存在性 precheck）。
+- `examples/nasmtc`（单源基线 5678B）、`examples/nasmtc2`（多源 $BUILD 演示 2344B）、`examples/qbhello`（qbx71 近串 4956B）、`utils/cmder`（daemon 自举 15752B）。
 
 ## 构建与测试
 
@@ -42,7 +43,7 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 ```
 
 - 新增 toolchain 只允许添加配置与资产目录，不得改 crodev.py（T-10）。
-- 真机验收：nasmtc/nasmtc2/cmder 已通过；openwatcom/masm 待真机。
+- 真机验收：nasmtc/nasmtc2/cmder/qbhello（qbx71 编译+链接+run）已通过；openwatcom/masm 待真机。
 - 验收目标：干净 Windows 环境 10 分钟内完成 init + build + run（已达成）。
 
 ## 环境注意

@@ -67,7 +67,7 @@ crodev.toml 是**用户全权**的项目配置，核心表：
 
 phase 执行期的 `render_command` 只做纯文本替换——没有宏、没有 repeat、没有递归。
 
-## 解析输出：crodev resolve
+## 解析输出：crodev resolve / export
 
 查看/固化装载期求值的全部结果：
 
@@ -75,7 +75,24 @@ phase 执行期的 `render_command` 只做纯文本替换——没有宏、没�
 # 输出解析后的完整 crodev.toml（所有 {…}/$BUILD/$DOSPATH 已定稿），
 # 重定向保存即可替换原文件使用（自含、可直接跑）
 .venv\Scripts\python ..\crodev.py resolve > crodev.resolved.toml
+
+# 或直接导出为新文件（写后 schema 校验）
+.venv\Scripts\python ..\crodev.py export new_crodev.toml
 ```
+
+## run：工具启动器与 --dryrun
+
+```bash
+# 运行一个 [tools.X] 实例（path + args + CLI args；CLI args 里的
+# 占位符按同一引擎求值一次）
+.venv\Scripts\python ..\crodev.py run bc {entry}
+# 运行单个 phase
+.venv\Scripts\python ..\crodev.py run phase:link
+# 干跑：打印最终执行形态（argv 逐元素 / 脚本内容），不执行
+.venv\Scripts\python ..\crodev.py --dryrun run dosbox -c "dir"
+```
+
+build 与 run 的分工：**build 走脚本**（.bat：命令 + `>> build.log` + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；**run 直连**（dos 工具的命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、无 timeout）。
 
 ## 迁移（诚实迁移）
 
@@ -119,5 +136,5 @@ sdk/tools/<new-id>/lib/…                   # 资产 + sha256 哈希
 
 ## 状态
 
-- 已实现：装载期求值引擎（定义/宏/repeat/随机名一次定稿）、`resolve` 命令、新布局配置（[tools] 表 + [build.phases]）、sdk 三套 toolchain 定义（tc201/cmder/masm/openwatcom）、哨兵协议、DOS 脚本生成、DOSBox-X 调用器、cmder daemon 文件 IPC（execute/send）、build/run/clean/verify/init/set/upgrade/migrate/resolve + --json、T-01~T-12 测试矩阵。
-- 待办：openwatcom/masm 真机验收（tc201/cmder 已真机验证）。
+- 已实现：装载期求值引擎（定义/宏/repeat/随机名一次定稿，resolve_config 单一装载链）、`resolve`/`export` 命令、新布局配置（[tools] 表 + [build.phases]）、sdk 五套 toolchain 定义（tc201/cmder/masm/openwatcom/qbx71）、哨兵协议、DOS 脚本生成（命令输出 `>> build.log` 捕获）、DOSBox-X 调用器（build=脚本协议；run=direct argv 直连、无 timeout）、`run <tool>`/`run phase:<name>`/`--dryrun`、cmder daemon 文件 IPC（execute/send）、build/run/clean/verify/init/set/upgrade/migrate/resolve/export + --json、T-01~T-12 测试矩阵。
+- 待办：openwatcom/masm 真机验收（tc201/cmder/qbx71 已真机验证）。

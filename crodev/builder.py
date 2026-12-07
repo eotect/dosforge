@@ -577,7 +577,9 @@ def _run_phase(
                          "-c", f"mount d {sdk_dir}",
                          "-c", "c:"]
             for cmd in rendered:
-                toks = cmd if isinstance(cmd, list) else cmd.split(" ")
+                toks = ([t for t in cmd if str(t)]
+                        if isinstance(cmd, list)
+                        else [t for t in cmd.split(" ") if t])
                 argv += ["-c", " ".join(str(t) for t in toks)]
             if dryrun:
                 print("dryrun: nothing executed.")
@@ -606,9 +608,19 @@ def _run_phase(
         else:
             for cmd in rendered:
                 # list argv (run tool's dosbox -c wrapping): join the
-                # tokens for the script line — DOS re-tokenizes anyway
-                lines.append(_to_dos_paths(cmd) if isinstance(cmd, str)
-                             else _to_dos_paths(" ".join(cmd)))
+                # tokens for the script line — DOS re-tokenizes anyway.
+                # Empty tokens ({strings_flag} = "") vanish: DOS has no
+                # empty-argument concept
+                if isinstance(cmd, list):
+                    cmd = " ".join(t for t in cmd if t)
+                else:
+                    cmd = " ".join(t for t in cmd.split(" ") if t)
+                # command OUTPUT -> build.log (user directive: the script
+                # must capture output for the log). DOS command.com has
+                # ONLY single-stream redirection — no 2>&1; stdout
+                # redirection is all DOS gives us
+                lines.append(_to_dos_paths(cmd)
+                             + f" >> {build_rel}\\build.log")
             lines += [
                 f"type nul > {build_rel}\\{sentinels.ok.name}",
                 "exit 0",
@@ -650,7 +662,14 @@ def _run_phase(
                 # user's own trailing -c exit closes the box later
                 argv += ["-c", f"type nul > {build_rel}\\{sentinels.ok.name}"]
                 for cmd in rendered:
-                    argv += ["-c", cmd]
+                    # flatten: a {#repeat}-expanded command can arrive as
+                    # a list (or nested list) — join to ONE -c string
+                    # (empty tokens vanish: DOS has no empty argument)
+                    def _flat(v):
+                        if isinstance(v, list):
+                            return " ".join(_flat(t) for t in v if str(t))
+                        return str(v)
+                    argv += ["-c", _flat(cmd)]
                 # detached: the box hosts the daemon and stays up; do not
                 # wait and never kill it (host phases drive it via files).
                 # stdin=DEVNULL: the box must not die when the parent's
@@ -709,7 +728,7 @@ def _run_phase(
             # the target's CRT strips them — no shell tokenization, no
             # hand-rolled -c quoting (the old fold point is GONE).
             if isinstance(cmd, str):
-                cmd = cmd.split(" ") if cmd else []
+                cmd = [t for t in cmd.split(" ") if t]
             cmd = [_to_dos_paths(t) for t in cmd]
             run_cmd: list[str] = list(cmd)
             if extra:
@@ -918,7 +937,9 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # step 1: load project crodev.toml (lenient loader: tolerates lone
     # backslashes in basic strings — Windows path footgun)
     from crodev.config import _load_toml
-    cfg_data = _load_toml(root / "crodev.toml")
+    # PREPROCESS contract (user directive): build consumes the SAME
+    # fully-expanded config as resolve/run — no raw re-load here
+    cfg_data, define_map, resolved_phases = resolve_config(root, kit_root=kit_root)
 
     # Read kit_root from crodev.toml if not explicitly passed
     if kit_root is None:
@@ -1099,6 +1120,14 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         p = tbl.get("path")
         if not (isinstance(p, str) and p):
             continue
+        # explicit opt-out: file = false declares the path is NOT a
+        # binary (e.g. a DOS shell snippet "set PATH=...; %PATH%")
+        if tbl.get("file") is False:
+            continue
+        # no extension -> not a binary either (same class of value;
+        # the OS error at run time is self-explanatory)
+        if not Path(p.split(" ", 1)[0]).suffix:
+            continue
         if tbl.get("type") == "dos":
             # DOS-view path (d:/...): runs INSIDE the box where d: is
             # the mounted sdk — verify against the sdk tree instead
@@ -1217,6 +1246,11 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     sentinels.clear()
     log_rel = mapping.get("log", cfg_data["build"]["log"])  # expanded
     log_path = root / log_rel
+    # fresh log per build (§12: build.log is THIS build's full replay —
+    # host writes and DOS-side ">> build.log" appends both land here;
+    # without the truncate, previous builds bleed into the replay)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text("", encoding="utf-8")
     # truncate the log ONCE per build, before any phase header — the DOS
     # script appends (never truncates), so all command lines accumulate
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1262,7 +1296,36 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                          "every tool used in phases")
             # dosbox itself is a windows binary, but a phase LAUNCHING it
             # carries -c DOS commands -> the phase runs in the DOS machine
-            is_dos = (tool_type == "dos") or (first_tok == "dosbox")
+            # (build contract: dosbox-launched phases go through the
+            # script + sentinel protocol — only `run` bypasses scripts).
+            # first_tok is the EXPANDED path (tool-reference), so match
+            # the dosbox table's path, not the bare name
+            # PHASE-level classification: ANY command in the phase
+            # launching a dos tool (or dosbox itself) makes the whole
+            # phase DOS-side (build contract: dosbox-launched phases go
+            # through the script + sentinel protocol — e.g. link =
+            # [write_file, dosbox @rsp] runs BOTH through the script)
+            def _is_dos_ref(tok: str) -> bool:
+                tok = str(tok)
+                tbl = tool_tables.get(tok)
+                if isinstance(tbl, dict):
+                    # dosbox is special: it is the CONTAINER, not a tool
+                    # being run — a phase launching it is DOS-side no
+                    # matter what type it declares (build uses the script
+                    # protocol; only `run` bypasses it)
+                    if tok == "dosbox":
+                        return True
+                    return tbl.get("type") == "dos"
+                for _tn, _t in tool_tables.items():
+                    if not isinstance(_t, dict):
+                        continue  # scalar definition, not a tool table
+                    _p = str(_t.get("path", ""))
+                    if _p and (tok == _p or Path(tok).name == Path(_p).name):
+                        return _tn == "dosbox" or _t.get("type") == "dos"
+                return False
+            is_dos = any(
+                _is_dos_ref((cmd[0] if isinstance(cmd, list) else cmd))
+                for cmd in expanded_cmd_list if cmd)
         else:
             # legacy layout ([toolchain.tools] strings, no [tools.X]
             # tables): fall back to the dosbox-tool heuristic
@@ -1354,8 +1417,16 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                     name = str(raw_name)
                     lines_out = []
                     for tok in rest[1:]:
+                        # accept BOTH escape forms (same contract as the
+                        # cmder branch): a real newline in a token and a
+                        # literal backslash-n BOTH split into lines —
+                        # {link_files} carries literal \n separators
                         r = str(tok)
-                        lines_out.extend(r if isinstance(r, list) else [r])
+                        if isinstance(tok, list):
+                            lines_out.extend(tok)
+                        else:
+                            for part in r.replace("\r\n", "\n").split("\n"):
+                                lines_out.extend(part.split("\\n"))
                     # content conversion is the AUTHOR's decision
                     # (DOSPATH(...) macro) — write_file only controls the
                     # file FORMAT (newline/encoding via options)
@@ -1410,13 +1481,24 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             # first token made this look like a host phase; the real
             # leader may be dosbox -> DOS semantics with mount args)
             expanded_cmd_list = remaining
-            first_tok = (str(expanded_cmd_list[0][0])
-                         if expanded_cmd_list and expanded_cmd_list[0]
-                         else "")
-            tool_type = tool_types.get(first_tok)
-            if tool_type is None and first_tok in BUILTIN_TOOLS:
-                tool_type = "internal"
-            is_dos = (tool_type == "dos") or (first_tok == "dosbox")
+            # re-classify at PHASE level (same rule as the main path):
+            # any remaining command launching a dos tool / dosbox makes
+            # the rest DOS-side (script + sentinel protocol)
+            def _is_dos_ref2(tok: str) -> bool:
+                tok = str(tok)
+                tbl = tool_tables.get(tok)
+                if isinstance(tbl, dict):
+                    return tok == "dosbox" or tbl.get("type") == "dos"
+                for _tn, _t in tool_tables.items():
+                    if not isinstance(_t, dict):
+                        continue
+                    _p = str(_t.get("path", ""))
+                    if _p and (tok == _p or Path(tok).name == Path(_p).name):
+                        return _tn == "dosbox" or _t.get("type") == "dos"
+                return False
+            is_dos = any(
+                _is_dos_ref2((cmd[0] if isinstance(cmd, list) else cmd))
+                for cmd in expanded_cmd_list if cmd)
 
         # Phase composition (§7.3 + multi-source ext):
         # - DOS phases: keep argv shape [dosbox, -c, cmd, ...] — the DOS
@@ -1549,7 +1631,12 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         # and a host absolute path is meaningless there.
         resolved_elements: list[list[str]] = []
         for element in rendered:
-            toks = element if isinstance(element, list) else element.split(" ")
+            # '' tokens vanish (user directive): they come from
+            # blank-string substitution ({strings_flag} = "") splitting
+            # into consecutive spaces — DOS has no empty argument
+            toks = ([t for t in element if str(t)]
+                    if isinstance(element, list)
+                    else [t for t in element.split(" ") if t])
             if is_dos and not _dosbox_is_host_fake(root, sdk_dir, tools):
                 resolved_elements.append([str(t) for t in toks])
                 continue

@@ -90,10 +90,13 @@ def run_init(
             return rel
         return "{dos_sdk_path}/" + rel
 
-    defines = dict(tc.get("defines", {}))
-    for k, v in m.get("phase_overrides", {}).items():
-        if isinstance(v, (str, list)):
-            defines[k] = v
+    # phase_overrides FIRST: evaluation order = file order, and
+    # [phases]/[defines] reference them (e.g. bc_cmd uses
+    # {strings_flag}) — the referenced must be defined before use
+    defines = {k: v for k, v in m.get("phase_overrides", {}).items()
+               if isinstance(v, (str, list))}
+    for k, v in tc.get("defines", {}).items():
+        defines[k] = v
     data = {
         "schema_version": "2.0",
         "kit_root": str(kit_root.resolve().as_posix()),

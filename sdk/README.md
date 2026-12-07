@@ -88,6 +88,9 @@ c_flags = "-ms"                              # model 唯一差异维度
 | cmder     | daemon | —（cmder 是 DOS 命令 daemon，无 asm 入口） | tcc | tlink | **真机验证**（utils/cmder 自举） |
 | openwatcom| small, flat | wasm | wcc | wlink | 配置就绪，待真机验收 |
 | masm      | small  | ml /c | — | link16 | 配置就绪，待真机验收 |
+| qbx71     | near, far | —（BASIC 编译器） | bc | link | **真机验证**（examples/qbhello，app.exe 4956B） |
+
+qbx71 = Microsoft QuickBASIC Extended 7.1：near = 近字符串（BC 默认，无旗标）、far = /Fs（far-strings support，无 /Ff 参数——用户实测）；LINK @rsp 是多行应答（obj/exe/list/lib 四行 + 收尾空行）。
 
 cmder 的三段式 phases（dos_start/dos_execute/dos_exit）演示 internal 工具（cmder_ctrl）+ 文件 IPC 的用法；`{cmd}` 有默认定义，项目里按需改写 dos_execute 的命令序列。
 
@@ -98,6 +101,7 @@ cmder 的三段式 phases（dos_start/dos_execute/dos_exit）演示 internal 工
    - `tools/dosbox-x/dosbox-x.exe`（DOSBox-X）
    - `tools/tc201/tcc.exe`、`tlink.exe`（Turbo C 2.01 的 DOS 侧工具；或按 [tools] 自定义 tcc_dir 指向你的 TC 安装）
    - `tools/openwatcom/wasm.exe`/`wcc.exe`/`wlink.exe`、`tools/masm/ml.exe`/`link16.exe`（按需）
+   - `tools/qbx71/bc.exe`、`link.exe`、`qbx.exe`、`bcl71enr.lib`（QuickBASIC Extended 7.1 发行版；QBX.INI 内嵌的 DOS 侧库路径按需自行调整）
 
 2. **C 运行库资产**（sdk/tools/<toolchain-id>/lib/ 下，**不分 model**，同工具链各 model 共享；见各 lib/README.txt）：
    - tools/tc201/lib/：c0s.obj（small）/ c0l.obj（large）、cs.lib / cl.lib
