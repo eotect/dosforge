@@ -7,7 +7,6 @@
     "id",
     "display_name",
     "config_version",
-    "phases",
     "tools"
   ],
   "properties": {
@@ -77,10 +76,13 @@
               "type": {
                 "type": "string",
                 "enum": [
-                  "windows",
+                  "console",
+                  "gui",
                   "dos",
-                  "internal"
-                ]
+                  "internal",
+                  "windows"
+                ],
+                "description": "console (or legacy alias 'windows') = capture+log; gui = DEVNULL no output; dos = runs inside DOSBox (script >> build.log); internal = builder builtin"
               },
               "args": {
                 "type": "array",
@@ -92,6 +94,13 @@
                 "type": "boolean",
                 "default": true,
                 "description": "false = path is NOT a binary (shell snippet / DOS command); skips the existence precheck"
+              },
+              "env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "environment variables K=V injected when a command references this tool (host subprocess env, or `set K=V` inside DOSBox)"
               }
             },
             "required": [
@@ -128,6 +137,45 @@
           "type": "string"
         }
       }
+    },
+    "path": {
+      "type": "object",
+      "description": "path/dos-drive definitions (merged into the seeded crodev.toml verbatim)",
+      "additionalProperties": true
+    },
+    "build": {
+      "type": "object",
+      "description": "build skeleton seeded into crodev.toml [build] (obj_dir/out_dir/output/log/timeout_seconds + sentinels/defines/hooks/phases)",
+      "additionalProperties": true
+    },
+    "skeleton": {
+      "type": "object",
+      "description": "init seeding skeleton: entry/stub file names, extra_sources (toolchain source-template pool), sources_seed ([sources] content)",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "stub": {
+          "type": "string"
+        },
+        "extra_sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources_seed": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
     }
   }
 }

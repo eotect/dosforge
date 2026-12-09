@@ -90,46 +90,91 @@ def run_init(
             return rel
         return "{dos_sdk_path}/" + rel
 
-    # phase_overrides FIRST: evaluation order = file order, and
-    # [phases]/[defines] reference them (e.g. bc_cmd uses
-    # {strings_flag}) — the referenced must be defined before use
+    # MERGE SEED (user directive): toolchain.toml ∪ model.toml deep
+    # merge — model WINS on same-name keys (model > toolchain); the
+    # merged sections are written in a FIXED order:
+    #   path → toolchain → tools → model → sources → build (last)
+    # Generation-time values (project name / kit_root / ids) are
+    # injected here; everything else is what the kit defines.
+
+    def _deep_merge(base: dict, override: dict) -> dict:
+        out = dict(base)
+        for k, v in override.items():
+            if isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k] = _deep_merge(out[k], v)
+            else:
+                out[k] = v
+        return out
+
+    merged = _deep_merge(tc, m)
     defines = {k: v for k, v in m.get("phase_overrides", {}).items()
                if isinstance(v, (str, list))}
     for k, v in tc.get("defines", {}).items():
         defines[k] = v
+    model_table = {k: v for k, v in m.items()
+                   if isinstance(v, str)
+                   and k not in ("id", "toolchain", "template",
+                                 "config_version")}
+    skeleton = dict(tc.get("skeleton", {}))
+    sources_seed = dict(skeleton.get("sources_seed", {}))
+    if not sources_seed:
+        # legacy [skeleton].sources list: asm entry -> {entry}, C stub
+        # -> {main}; anything else seeds EMPTY (the user appends)
+        sources_seed = {k: ["{entry}"] if k == "asm_sources"
+                        else ["{main}"] if k == "c_sources" else []
+                        for k in skeleton.get("sources",
+                                              ["asm_sources", "c_sources",
+                                               "extra_libs"])}
+    entry_name = skeleton.get("entry", "asm_main.asm")
+    stub_name = skeleton.get("stub", "main.c")
+
     data = {
         "schema_version": "2.0",
-        "kit_root": str(kit_root.resolve().as_posix()),
+        "kit_root": kit_root.resolve().as_posix(),
         "project": {
             "name": project_dir.name,
             "description": "",
             "tool_version": "0.1.0",
         },
-        "path": {
-            "dos_sdk_drive": "d",
-            "dos_sdk_path": "{dos_sdk_drive}:/",
-            "dos_work_drive": "c",
-            "default": {"require_ascii": True, "require_short": False,
-                        "forbid_spaces": True},
-            "dos": {"require_ascii": True, "require_short": False,
-                    "forbid_spaces": True},
-        },
+        # [path]: DEFAULT skeleton ∪ toolchain [path] ∪ model [path]
+        # (older toolchains have no [path] and rely on the
+        # dos_sdk_drive/dos_sdk_path defaults; a toolchain may carry
+        # its own full [path] which overrides the defaults)
+        "path": _deep_merge(
+            {"dos_sdk_drive": "d",
+             "dos_sdk_path": "{dos_sdk_drive}:\\",
+             "dos_work_drive": "c",
+             "default": {"require_ascii": True, "require_short": False,
+                         "forbid_spaces": True},
+             "dos": {"require_ascii": True, "require_short": False,
+                     "forbid_spaces": True}},
+            merged.get("path", {})),
         "toolchain": {
             "id": toolchain,
             "config_version": tc.get("config_version", "1.0.0"),
         },
-        "tools": tools,
+        "tools": merged.get("tools", {}),
+        # [model] = id/config_version + model-level scalars + assets
         "model": {
             "id": model,
             "config_version": m.get("config_version", "1.0.0"),
-            # assets as DEFINITIONS verbatim (sdk-root-relative) —
-            # the build's dos_defs maps them to d:\ DOS form via the
-            # sdk-candidate check. Seed the model's FULL assets table
-            # (toolchains differ: start_obj/runtime_lib for TC,
-            # standalone_lib/runtime_lib for QB) — no hardcoded keys.
-            **{k: v for k, v in assets.items() if isinstance(v, str)},
+            **model_table,
+            # assets only FILL MISSING keys — a model-level scalar with
+            # the same name (user's runtime_lib = "clibs.lib" pure
+            # filename form) wins over the asset path form
+            **{k: v for k, v in m.get("assets", {}).items()
+               if k != "hashes" and isinstance(v, str)
+               and k not in model_table},
         },
-        "build": {
+        # [sources] = toolchain's sources_seed (user-editable growth
+        # surface; {name} placeholders resolve at load time)
+        "sources": sources_seed,
+        # [build] LAST (user directive): obj_dir/output/sentinels/
+        # defines/hooks/phases from the toolchain (model wins on
+        # same-name build keys too). A kit without [build] (mock kits,
+        # old-shape toolchains) falls back to the frozen-phases
+        # skeleton so the schema-required fields still exist.
+        "build": merged.get("build") or {
             "entry": entry_name,
             "main": stub_name,
             "obj_dir": "build",
@@ -143,14 +188,6 @@ def run_init(
             "hooks": {"pre_build": "", "post_build": ""},
             "phases": frozen_phases,
         },
-        # user-editable source lists (§7.3 ext): {name}/{+name}/{#name}
-        # placeholders resolve these at load time; grow by appending files.
-        # The KEYS must match what [build.phases] references — toolchains
-        # declare them in [skeleton].sources (TC: asm_sources/c_sources;
-        # QB: bas_sources), each seeded with a single {entry} reference.
-        "sources": {k: ["{entry}"] for k in
-                    skeleton.get("sources",
-                                 ["asm_sources", "c_sources", "extra_libs"])},
     }
 
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
@@ -160,34 +197,55 @@ def run_init(
     toml_text = toml_path.read_text(encoding="utf-8")
     banner = (
         "# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开\n"
-        "#   {#asm_sources} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名\n"
-        "#   {asm_sources}/{c_objs} 空格连接；{+name} '+' 连接（tlink 目标列表）\n"
-        "#   例：[sources] asm_sources = [\"a.asm\", \"b.asm\"] 后在 [model.phases]\n"
-        "#   的 assemble 改用 {#asm_sources}，link 里插入 {+asm_objs}\n"
+        "#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名\n"
+        "#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接\n"
+        "#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换\n"
     )
     toml_text = toml_text.replace("[sources]", banner + "\n[sources]", 1)
     toml_path.write_text(toml_text, encoding="utf-8", newline="\n")
 
-    # copy the template as the entry source (§5.2 skeleton); the entry
-    # FILENAME comes from [build].entry (asm_main.asm / hello.bas / …)
+    # build/, out/ are NOT created here: they are defined in crodev.toml
+    # ([build].obj_dir / out paths) and created on demand at build time.
+    return _seed_sources(project_dir, kit_root, tc, m,
+                         entry_name, stub_name, sdk_dir)
+
+
+def _seed_sources(project_dir: Path, kit_root: Path, tc: dict, m: dict,
+                  entry_name: str, stub_name: str, sdk_dir: Path) -> Path:
+    """Copy the source skeletons into the seeded project. ALL template
+    files live under the toolchain's kit directory (user directive:
+    only toolchain/model own templates — sdk/tools/<tc>/ is a BINARIES
+    pool, never a template source):
+      entry   <- model [template].path    (models declare their asm shape)
+      stub    <- toolchains/<tc>/[skeleton].stub_src (toolchain-owned)
+      extras  <- toolchains/<tc>/[skeleton].extra_sources paths
+    """
+    toolchain = tc["id"]
+    tc_dir = sdk_dir / "toolchains" / toolchain
+
+    # entry: from the MODEL's template (already model-specific)
     template_src = resolve_sdk_dir(kit_root) / m["template"]["path"]
     template_dst = project_dir / entry_name
     if template_src.is_file():
         shutil.copy2(template_src, template_dst)
     else:
-        template_dst.write_text(f"; {m['template']['model_marker']}\nbits 16\n", encoding="utf-8")
+        template_dst.write_text(f"; {m['template']['model_marker']}\nbits 16\n",
+                                encoding="utf-8")
 
-    # copy the C-side launch stub source (§8.1) when the toolchain ships
-    # one — the seeded [sources].c_sources references {main}
-    sdk_dir = resolve_sdk_dir(kit_root)
-    stub_src = sdk_dir / "tools" / toolchain / stub_name
-    if stub_src.is_file():
-        shutil.copy2(stub_src, project_dir / stub_name)
-
-    # build/, out/ are NOT created here: they are defined in crodev.toml
-    # ([build].obj_dir / out paths) and created on demand at build time.
-
+    skeleton = dict(tc.get("skeleton", {}))
+    # stub: toolchain-relative path declared in [skeleton]
+    for key in ("stub_src", "stub_path"):
+        rel = skeleton.get(key)
+        if isinstance(rel, str) and rel:
+            src_file = tc_dir / rel
+            if src_file.is_file():
+                shutil.copy2(src_file, project_dir / stub_name)
+            break
+    # extras: toolchain-relative paths
+    for extra in skeleton.get("extra_sources", []) or []:
+        src_file = tc_dir / str(extra)
+        if src_file.is_file():
+            shutil.copy2(src_file, project_dir / Path(str(extra)).name)
     (project_dir / ".crodev" / "backups").mkdir(parents=True, exist_ok=True)
     (project_dir / ".crodev" / "migrations").mkdir(parents=True, exist_ok=True)
-
     return project_dir

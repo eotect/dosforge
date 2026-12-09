@@ -74,10 +74,13 @@ def _toml_value(v) -> str:
     if isinstance(v, list):
         return "[" + ", ".join(_toml_value(x) for x in v) + "]"
     s = str(v)
-    # literal string (single quotes) — no escaping needed except quotes
-    if '"' in s and "'" not in s:
+    # control chars (newline/tab/CR) must stay ESCAPED inside basic
+    # strings — a bare newline inside quotes is ILLEGAL TOML
+    s = (s.replace("\\", "\\\\").replace('"', '\\"')
+          .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r"))
+    if '"' in s and "'" not in s and "\n" not in s:
         return f"'{s}'"
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + s + '"'
 
 
 def _toml_table(name: str, data: dict, lines_out: list[str]) -> None:

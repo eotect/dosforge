@@ -81,7 +81,7 @@ bc_cmd = "{bc} /O {strings_flag} /FPi"
 link_cmd = "{link}"
 bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\.bas$/,.obj)"
 link_rsp = "{obj_dir}/link.rsp"
-link_files = "{bas_objects}\\n{output}\\n\\n{standalone_lib}\\n;"
+link_files = "{bas_objects}\n{output}\n\n{standalone_lib}\n;"
 
 [build.hooks]
 pre_build = ""

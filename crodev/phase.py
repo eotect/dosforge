@@ -30,15 +30,29 @@ from pathlib import Path
 from crodev.errors import CrodevError
 
 # {name} / {+name}: bare name, optional '+' join marker
-PLACEHOLDER_RE = re.compile(r"\{(\+)?([a-z_]+)\}")
-REPEAT_RE = re.compile(r"\{#([a-z_]+)\}")
+PLACEHOLDER_RE = re.compile(r"\{([^\w{}]{1,2})?(\w+)\}")
+REPEAT_RE = re.compile(r"\{#(\w+)\}")
 RANDOM_RE = re.compile(r"\{(x+)\}")
 BUILD_RE = re.compile(r"\$BUILD\(([^()]*)\)")
+ENV_RE = re.compile(r"\$ENV\(([^()]*)\)")
+UNIXPATH_RE = re.compile(r"\$UNIXPATH\(([^()]*)\)")
 DOSPATH_RE = re.compile(r"\$DOSPATH\(([^()]*)\)")
 
 
+def _unix_slash(text: str) -> str:
+    """Backslashes -> forward slashes, doubled runs collapsed."""
+    out = text.replace("\\", "/")
+    while "//" in out:
+        out = out.replace("//", "/")
+    return out
+
+
 def _dos_slash(text: str) -> str:
-    """Forward slashes -> backslashes, folded doubles collapsed."""
+    """Forward slashes -> backslashes, folded doubles collapsed.
+    Pure conversion — output is the REAL DOS path (single backslashes);
+    no escaping, no marking (user directive 2026-12-13: write_file does
+    not split lines, so a path \n pair is safe as-is).
+    """
     out = text.replace("/", "\\")
     while "\\\\" in out:
         out = out.replace("\\\\", "\\")
@@ -78,6 +92,37 @@ def evaluate(text, resolved: dict, random_cache: dict | None = None,
         return [evaluate(v, resolved, random_cache, file) for v in text]
     cmd = str(text)
 
+    # ---- $ENV(NAME) / $ENV(NAME, default): HOST environment read ----
+    # load-time only (preprocess contract): the value is frozen from
+    # os.environ at evaluation; missing name + no default = CFG-018.
+    import os as _os
+    from crodev.errors import CrodevError as _CE
+    while True:
+        m_env = ENV_RE.search(cmd)
+        if not m_env:
+            break
+        args = [a.strip() for a in m_env.group(1).split(",")]
+        name = args[0]
+        val = _os.environ.get(name)
+        if val is None:
+            if len(args) > 1 and args[1]:
+                val = args[1]
+            else:
+                raise _CE("CFG", 18,
+                          f"environment variable {name!r} is not set",
+                          file=file,
+                          hint=f"set it on the host, or give a default: "
+                               f"$ENV({name}, <default>)")
+        cmd = cmd[:m_env.start()] + val + cmd[m_env.end():]
+
+    # ---- $UNIXPATH(text): backslashes -> forward slashes ----
+    # explicit conversion only (user directive): mirrors $DOSPATH
+    while True:
+        m_up = UNIXPATH_RE.search(cmd)
+        if not m_up:
+            break
+        cmd = cmd[:m_up.start()] + _unix_slash(m_up.group(1)) + cmd[m_up.end():]
+
     # ---- $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE) ----
     # innermost-first loop: one $BUILD's arguments may reference
     # another's result
@@ -85,7 +130,11 @@ def evaluate(text, resolved: dict, random_cache: dict | None = None,
         m_build = BUILD_RE.search(cmd)
         if not m_build:
             break
-        parts = m_build.group(1).split(",")
+        # split on UNESCAPED commas only: \, is a literal comma
+        # (join separator), \, -> , after the split
+        raw = m_build.group(1)
+        parts = re.split(r"(?<!\\),", raw)
+        parts = [p.replace("\\,", ",") for p in parts]
         parts += [""] * (5 - len(parts))  # trailing args optional
         ref, sep, prefix, find, repl = (p.strip() for p in parts[:5])
 
@@ -154,7 +203,7 @@ def evaluate(text, resolved: dict, random_cache: dict | None = None,
         plus, name = mm.group(1), mm.group(2)
         val = resolved.get(name, mm.group(0))
         if isinstance(val, list):
-            return ("+" if plus else " ").join(str(x) for x in val)
+            return (plus or " ").join(str(x) for x in val)
         return str(val)
 
     cmd = PLACEHOLDER_RE.sub(_sub, cmd)
@@ -215,7 +264,7 @@ def render_command(cmd: str, mapping: dict, at_load_time: bool = False):
             # at load time; kept literal here for older callers)
         val = mapping.get(name, "")
         if isinstance(val, list):
-            return ("+" if plus else " ").join(str(x) for x in val)
+            return (plus or " ").join(str(x) for x in val)
         joined = str(val)
         if (not joined and mm.start() > 0
                 and cmd[mm.start() - 1] == " " and not plus):

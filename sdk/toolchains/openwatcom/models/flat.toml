@@ -5,6 +5,10 @@ id = "flat"
 display_name = "Open Watcom Flat (DOS/4GW)"
 config_version = "2.0.0"
 toolchain = "openwatcom"
+library_path = "lib386\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clib386.lib" # add hashes after copying real files
 
 [abi]
 pointer_width = 32
@@ -18,11 +22,6 @@ path = "toolchains/openwatcom/flat/template/asm_main.asm"
 model_marker = "MODEL: FLAT"
 
 [assets]
-start_obj   = "tools/openwatcom/lib/c0flat.obj"
-runtime_lib = "tools/openwatcom/lib/clib.lib"
+start_obj   = "{dos_sdk_path}/tools/watcom/lib386/dos/cstart_t.obj"
+runtime_lib = "{dos_sdk_path}/tools/watcom/lib386/dos/clib386.lib"
 # add hashes after copying real files
-
-[phase_overrides]
-# model 级特化：wasm 的内存模型开关（-mf = flat）+ wlink 的 system 目标
-wasm_model = "-mf"
-link_system = "dos4g"

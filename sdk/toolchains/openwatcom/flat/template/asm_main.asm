@@ -1,13 +1,33 @@
 ; MODEL: FLAT
 ; crodev Open Watcom flat-model skeleton (32-bit DOS extender).
 ; Single 4G segment; 32-bit offsets; Watcom register calling convention.
-bits 32
+; C interop: asm declares `extrn _say:near cdecl`, C declares
+; `int __cdecl say(...)`.
+.386
+.model flat
 
-global asm_main
+extrn _say:near cdecl
 
-section .text use32 class=CODE
-asm_main:
-    ret                        ; near return within flat space
+_TEXT segment dword public use32 'CODE'
+assume cs:_TEXT
 
-section .data use32 class=DATA
-msg db 0
+public _asm_main
+_asm_main proc near
+    
+    mov eax,offset msg
+    push eax
+    call _say
+    
+    add esp,4
+    xor eax, eax      ; return 0
+    
+    ret
+_asm_main endp
+
+_TEXT ends
+
+_DATA segment dword public use32 'DATA'
+msg db "Hello, World!",13,10,0
+_DATA ends
+
+end

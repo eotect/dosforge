@@ -1,54 +1,107 @@
 # Open Watcom v2 toolchain definition (contract §9.1).
-# wasm runs natively on Windows; wlink runs inside DOSBox-X for DOS
-# targets. Tool binaries are user-supplied (§1.2), paths defined in
-# [tools] (sdk-root-relative).
+# All three Watcom tools (wasm/wcc/wlink) run natively on Windows as
+# console tools (binnt64); the produced DOS exe runs via ntvdm32.
+# env = [tools.X] per-tool environment (WATCOM/INCLUDE/LIB), injected
+# into the tool's subprocess. Tool binaries are user-supplied (§1.2).
 #
 # 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/
 # $DOSPATH）—— 见 tc201/toolchain.toml 头部说明。
 #
-# [phases] 是 init 播种新项目 crodev.toml 的种子（init 后用户全权）。
+# init 播种 = toolchain.toml 与 model.toml 的深合并（model 同名键覆盖
+# toolchain），加上项目字段（name/kit_root）。合并结果按固定段序
+# 写出：path → toolchain → tools → model → sources → build。
 
 id = "openwatcom"
 display_name = "Open Watcom v2"
 config_version = "2.0.0"
 
+[path]
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:\\"
+dos_work_drive = "c"
+watcom_dir = "{kit_root}/tools/watcom"
+watcom_bin_dir = "{kit_root}/tools/watcom/binnt64"
+
+[path.default]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
+[path.dos]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+
 [tools]
-watcom_dir = "tools/openwatcom"
+watcom_dir_host = "{watcom_bin_dir}"
+watcom_dir_dos = "{dos_sdk_path}/tools/watcom/binw"
 dosbox_dir = "tools/dosbox-x"
 
 [tools.wasm]
-path = "{watcom_dir}/wasm.exe"
-type = "windows"
+path = "{watcom_dir_host}/wasm.exe"
+type = "console"
+args = "-d2 -hc -bt=dos -ms"
+env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/dos/"]
 
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
-type = "windows"
+type = "gui"
 args = ["-c", "mount {sdk_drive} {sdk_dir}",
         "-c", "mount {work_drive} {work_dir}",
         "-c", "{work_drive}:"]
 
+[tools.wcc]
+path = "{watcom_dir_host}/wcc.exe"
+type = "console"
+args = "-d2 -hc -bt=dos -ms"
+env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/dos"]
+
 [tools.wlink]
-path = "{watcom_dir}/wlink.exe"
-type = "dos"
+path = "{watcom_dir_host}/wlink.exe"
+type = "console"
+env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/dos"]
 
-[phases]
-order = ["assemble", "link"]
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
 
-# assemble：host 跑 wasm；{#asm_sources} 每源一条命令（装载期展开）
-[phases.assemble]
-commands = [
-  ["wasm", "{wasm_model}", "{#asm_sources}", "-fo={obj_dir}/{item_stem}.obj"],
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+objects1 = "$BUILD({c_sources},\\,,{obj_dir},/\\.c$/,.obj)"
+objects2 = "$BUILD({asm_sources},\\,,{obj_dir},/\\.asm$/,.obj)"
+link_directives = "LIBPATH {library_path_host}\nFORMAT DOS\nFILE {objects1}\nFILE {objects2}\nLIBRARY {runtime_lib},{,extra_libs}\nNAME {output}"
+link_file = "{obj_dir}/link.lnk"
+
+[build.hooks]
+pre_build = ""
+post_build = ""
+
+[build.phases]
+assemble = [
+  ["wasm", "{#asm_sources}", "-fo={obj_dir}/{item_stem}.obj"]
+]
+compile = [
+  ["wcc", "{#c_sources} -fo={obj_dir}/{item_stem}.obj"]
+]
+link = [
+  ["write_file", "--dos", "--ansi", "{link_file}", "{link_directives}"],
+  ["wlink", "@{link_file}"],
+  ["ntvdm32", "-c", "{output}"],
 ]
 
-# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ wlink @rsp
-[phases.link]
-commands = [
-  ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"],
-  ["dosbox", "-c", "{wlink} @{obj_dir}/link{xxx}.rsp"],
-]
-
-[defines]
-link_files = "{start_obj}+{+asm_objects},{output},,{runtime_lib}"
+[skeleton]
+entry = "asm_main.asm"
+stub = "main.c"
+stub_src = "template/main.c"
+extra_sources = ["template/say.c"]
+sources_seed = { entry = "main.c", c_sources = ["{entry}", "say.c"], asm_sources = ["asm_main.asm"], extra_libs = ["graph.lib"] }
 
 [model_discovery]
 models_dir = "toolchains/openwatcom/models"

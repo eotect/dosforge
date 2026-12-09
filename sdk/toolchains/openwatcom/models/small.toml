@@ -1,31 +1,29 @@
 # Open Watcom small memory model (contract §9.2).
-# Watcom register-based calling convention differs from cdecl — the notes
-# field documents what asm must assume. For C-library interop (printf),
-# Watcom supports cdecl via auxiliary pragma in C, or use wlink's C ABI
-# startup objects (c*dxs.obj for DOS small).
+# Model-level scalars become the seeded [model] table verbatim
+# (model > toolchain on merge). C interop: asm declares
+# `extrn _name:near cdecl`, C declares `int __cdecl name(...)`.
 id = "small"
 display_name = "Open Watcom Small (DOS)"
 config_version = "2.0.0"
 toolchain = "openwatcom"
+library_path = "lib286\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clibs.lib"
 
 [abi]
 pointer_width = 16
 return_instruction = "ret"
 extern_call_instruction = "call near"
 stack_cleanup_unit = 2
-notes = "Watcom 默认寄存器传参约定（ax/dx/bx/cx），与 cdecl 不同；调 C 库时用 C 启动桩 c0s/在 C 侧声明 cdecl auxiliary"
+notes = "Watcom 默认寄存器传参约定（ax/dx/bx/cx），与 cdecl 不同；调 C 库时在 C 侧声明 cdecl auxiliary"
 
 [template]
 path = "toolchains/openwatcom/small/template/asm_main.asm"
 model_marker = "MODEL: SMALL"
 
 [assets]
-# USER-SUPPLIED — from your Open Watcom v2 distribution (watcom/lib386 or
-# watcom/lib16 depending on target; DOS 16-bit: lib16):
-start_obj   = "tools/openwatcom/lib/c0s.obj"
-runtime_lib = "tools/openwatcom/lib/cs.lib"
+# USER-SUPPLIED — from your Open Watcom v2 distribution (watcom/lib286):
+start_obj   = "{dos_sdk_path}/tools/watcom/lib286/dos/cstart_t.obj"
+runtime_lib = "{dos_sdk_path}/tools/watcom/lib286/dos/clibs.lib"
 # add hashes after copying real files
-
-[phase_overrides]
-# model 级特化：wasm 的内存模型开关（-ms = small）
-wasm_model = "-ms"

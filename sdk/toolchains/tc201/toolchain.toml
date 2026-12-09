@@ -1,7 +1,7 @@
 # Turbo C 2.01 toolchain definition (contract §9.1).
 #
 # 新架构（装载期求值）：工具与路径定义在 [tools]（表 = 工具实例，
-# type = windows/dos/internal；标量 = 普通定义）。占位符在配置装载
+# type = console/gui/dos/internal（windows 是 console 旧别名）；标量 = 普通定义）。占位符在配置装载
 # 时全部求值、结果定稿：
 #   {name}   定义替换（列表值空格连接）
 #   {+name}  '+' 连接（tlink 目标列表）
@@ -84,6 +84,7 @@ link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 [skeleton]
 entry = "asm_main.asm"
 stub = "main.c"
+stub_src = "template/main.c"
 sources = ["asm_sources", "c_sources", "extra_libs"]
 
 [model_discovery]

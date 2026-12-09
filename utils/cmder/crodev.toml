@@ -85,7 +85,7 @@ link_rsp = "{obj_dir}/link.rsp"
 link_cmd = "{tlink} @{link_rsp}"
 # tlink @rsp 多行应答（一行一提示）：行1 目标 OBJ（+ c0s 桩）、
 # 行2 exe、行3 map（空）、行4 lib。\n 字面分隔——write_file 拆行
-rsp_content = '$DOSPATH({tcc_dir}/lib/c0s.obj+{obj})\n$DOSPATH({output})\n\n$DOSPATH({tcc_dir}/lib/cs.lib)'
+rsp_content = "{tcc_dir}/lib/c0s.obj+{obj}\n{output}\n\n{tcc_dir}/lib/cs.lib"
 
 [build.hooks]
 pre_build = ""
@@ -95,7 +95,7 @@ post_build = ""
 dos_start = [["dosbox", "-c", "{cmder}", "-c","exit"]]
 dos_execute = [
         ["cmder_ctrl", "execute", "{compile_cmd}"],
-        ["write_file","--dos","--ansi","--verbose","{link_rsp}","{rsp_content}"],
+        ["write_file","--dos","--ansi","--verbose","{link_rsp}","$DOSPATH({rsp_content})"],
         ["cmder_ctrl", "execute", "{link_cmd}"],
         ["cmder_ctrl", "send","pause"],
 ]

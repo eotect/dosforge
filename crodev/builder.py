@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -507,6 +508,88 @@ def _to_dos_paths(cmdline: str) -> str:
                    for i, tok in enumerate(parts))
 
 
+def _cmd_tool_type(cmd_toks: list, tool_tables: dict) -> str:
+    """First-token tool type lookup (console/gui/dos/internal; windows
+    alias → console). Same reverse lookup as _tool_env: table KEY, then
+    path / basename. Unknown → console (safe default)."""
+    def _type_for(head: str):
+        tbl = tool_tables.get(head)
+        if isinstance(tbl, dict):
+            return tbl.get("type")
+        for _t in tool_tables.values():
+            if not isinstance(_t, dict):
+                continue
+            p = str(_t.get("path", ""))
+            if head and p and (head == p
+                               or Path(head).name == Path(p).name):
+                return _t.get("type")
+        return None
+    toks = cmd_toks if isinstance(cmd_toks, list) else cmd_toks.split(" ")
+    if not toks:
+        return "console"
+    raw = _type_for(str(toks[0]))
+    return _norm_type(raw) if raw else "console"
+
+
+def _host_log_out(log_path, phase_name: str, cmd, out) -> None:
+    """Append one command's captured output to build.log as an
+    `[<phase>] out:` block (empty output writes no block). Opens the
+    log itself — the caller's `with` block closes before execution."""
+    if not out:
+        return
+    try:
+        with log_path.open("a", encoding="utf-8", errors="replace") as lf:
+            lf.write(f"[{phase_name}] out:\n")
+            for _ln in str(out).splitlines():
+                lf.write(f"  {_ln}\n")
+    except OSError:
+        pass  # logging must never break the build
+
+
+def _norm_type(t) -> str:
+    """Tool type normalization (user directive 2026-12-13): console/gui/dos
+    are the three OUTPUT classes; "windows" is a legacy ALIAS of console
+    (capture+log); "internal" stays builder-builtin."""
+    t = str(t or "").lower()
+    return "console" if t == "windows" else t
+
+
+def _tool_env(rendered: list, tool_tables: dict) -> dict[str, str]:
+    """[tools.X].env support (user directive): env = ["K=V", ...] on a
+    tool table; a command REFERENCE to the tool injects its env.
+    Injection is per-command (the referencing command's process/session
+    carries the env), never global. Values are preprocess-FINAL text.
+    First token matches the table KEY (pre-expansion) or the tool PATH /
+    its basename (post tool-reference expansion) — same reverse lookup
+    the command classifier uses."""
+    def _tbl_for(head: str):
+        tbl = tool_tables.get(head)
+        if isinstance(tbl, dict):
+            return tbl
+        for _k, _t in tool_tables.items():
+            if not isinstance(_t, dict):
+                continue
+            p = str(_t.get("path", ""))
+            if head and p and (head == p
+                               or Path(head).name == Path(p).name):
+                return _t
+        return None
+
+    env: dict[str, str] = {}
+    for cmd in rendered or []:
+        toks = cmd if isinstance(cmd, list) else cmd.split(" ")
+        if not toks:
+            continue
+        tbl = _tbl_for(str(toks[0]))
+        if tbl is None:
+            continue
+        for item in tbl.get("env", []) or []:
+            if isinstance(item, str) and "=" in item:
+                k, _, v = item.partition("=")
+                env[k.strip()] = v.strip()
+    return env
+
+
 def _run_phase(
     root: Path,
     phase_name: str,
@@ -576,6 +659,10 @@ def _run_phase(
                 argv += ["-c", f"mount c {root}",
                          "-c", f"mount d {sdk_dir}",
                          "-c", "c:"]
+            # [tools.X].env: referenced tools' env becomes -c "set K=V"
+            # right after the mounts (user directive)
+            for _ek, _ev in _tool_env(rendered, tool_tables).items():
+                argv += ["-c", f"set {_ek}={_ev}"]
             for cmd in rendered:
                 toks = ([t for t in cmd if str(t)]
                         if isinstance(cmd, list)
@@ -606,6 +693,18 @@ def _run_phase(
             # makes the daemon return.
             script = None  # no .bat file for daemon launch
         else:
+            # [tools.X].env (user directive): env of any tool REFERENCED
+            # by this phase's commands becomes `set K=V` lines at the
+            # script head (after @echo, before the first command);
+            # logged to build.log (verbose) for the record
+            _dos_env = _tool_env(rendered, tool_tables)
+            for _ek, _ev in _dos_env.items():
+                lines.append(f"set {_ek}={_ev}")
+            if _dos_env:
+                with log_path.open("a", encoding="utf-8",
+                                   errors="replace") as _lf:
+                    for _ek, _ev in _dos_env.items():
+                        _lf.write(f"[{phase_name}] env: {_ek}={_ev}\n")
             for cmd in rendered:
                 # list argv (run tool's dosbox -c wrapping): join the
                 # tokens for the script line — DOS re-tokenizes anyway.
@@ -660,6 +759,10 @@ def _run_phase(
                 # daemon commands as DIRECT -c arguments (no .bat): the
                 # sentinel write precedes the daemon command, and the
                 # user's own trailing -c exit closes the box later
+                # [tools.X].env: referenced tools' env as -c set lines
+                # right after the mounts (user directive)
+                for _ek, _ev in _tool_env(rendered, tool_tables).items():
+                    argv += ["-c", f"set {_ek}={_ev}"]
                 argv += ["-c", f"type nul > {build_rel}\\{sentinels.ok.name}"]
                 for cmd in rendered:
                     # flatten: a {#repeat}-expanded command can arrive as
@@ -696,7 +799,12 @@ def _run_phase(
                 print(f"    {' '.join(str(a) for a in argv)}")
                 return
             try:
-                subprocess.run(argv, timeout=timeout, check=False)
+                # dosbox is a GUI program (user directive): no console
+                # output exists to capture — DEVNULL both streams
+                subprocess.run(argv, timeout=timeout, check=False,
+                               stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
             except subprocess.TimeoutExpired:
                 # §6.3: timeout is a DOSBOX error, never a silent pass
                 raise CrodevError(
@@ -729,8 +837,22 @@ def _run_phase(
             # hand-rolled -c quoting (the old fold point is GONE).
             if isinstance(cmd, str):
                 cmd = [t for t in cmd.split(" ") if t]
-            cmd = [_to_dos_paths(t) for t in cmd]
-            run_cmd: list[str] = list(cmd)
+            # host tools (console/gui): argv passes AS-IS (user directive:
+            # no slash conversion — paths are what the user wrote; only
+            # an explicit $DOSPATH in definitions converts anything).
+            # EXCEPTIONS (OS-required, not path guessing):
+            #   argv[0] — cmd.exe refuses forward-slash .bat paths;
+            #   -c INNER commands — dos semantics (copy rejects /)
+            run_cmd: list[str] = [str(cmd[0]).replace("/", "\\")]
+            _i = 1
+            while _i < len(cmd):
+                _tok = cmd[_i]
+                if _tok == "-c" and _i + 1 < len(cmd):
+                    run_cmd += ["-c", _to_dos_paths(cmd[_i + 1])]
+                    _i += 2
+                else:
+                    run_cmd.append(_tok)
+                    _i += 1
             if extra:
                 run_cmd = run_cmd[:1] + extra + run_cmd[1:]
             if dryrun:
@@ -740,14 +862,43 @@ def _run_phase(
                     print(f"    {t!r}")
                 return
             try:
+                import os as _os
+                cmd_env = _tool_env(rendered, tool_tables)
+                if cmd_env:
+                    _host_log_out(log_path, phase_name, run_cmd,
+                                  "\n".join(f"env: {k}={v}"
+                                            for k, v in cmd_env.items()))
+                tool_type = _cmd_tool_type(run_cmd, tool_tables)
+                if passthrough:
+                    capture = False
+                elif tool_type == "gui":
+                    # gui tool (user directive): no terminal output, no
+                    # capture — DEVNULL both streams; rc still judged
+                    result = subprocess.run(
+                        run_cmd, shell=False, timeout=timeout, check=False,
+                        cwd=root,
+                        env={**_os.environ, **cmd_env} if cmd_env else None,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    continue  # gui: no output to log by definition
+                else:
+                    # console (windows alias included): capture → log
+                    capture = True
                 result = subprocess.run(
                     run_cmd, shell=False, timeout=timeout, check=False,
                     cwd=root,
-                    capture_output=not passthrough,
+                    env={**_os.environ, **cmd_env} if cmd_env else None,
+                    capture_output=capture,
                     text=not passthrough,
                     encoding=None if passthrough else "utf-8",
                     errors=None if passthrough else "replace",
                 )
+                if capture:
+                    _host_log_out(log_path, phase_name, run_cmd,
+                                  ((result.stdout or "")
+                                   + (result.stderr or "")))
             except subprocess.TimeoutExpired:
                 # §6.3: the dosbox (host fake included) exceeding the
                 # timeout is a DOSBOX error, never a silent pass
@@ -775,9 +926,13 @@ def _run_phase(
                         f"Command failed with exit code {result.returncode}",
                         encoding="utf-8")
                     return
+                tail = ((result.stdout or "")
+                        + (result.stderr or ""))[-1200:] if result else ""
                 raise CrodevError(
                     "BUILD", result.returncode,
-                    f"native phase {phase_name!r} command failed (rc={result.returncode})",
+                    f"native phase {phase_name!r} command failed "
+                    f"(rc={result.returncode})"
+                    + (f"\n{tail.rstrip()}" if tail.strip() else ""),
                     file=str(root / log_rel),
                     hint="inspect the build log printed above or at this path")
 
@@ -795,19 +950,30 @@ def resolve_config(root, kit_root=None):
     root = Path(root)
     from crodev.config import _load_toml
     cfg_data = _load_toml(root / "crodev.toml")
+    # user directive: {kit_root} keeps the form the USER WROTE — no
+    # slash normalization (Path()/resolve() str-side-effect must not
+    # leak into the definition namespace; callers may pass a resolved
+    # Path in, so the TEXT comes from cfg_data when present)
     if kit_root is None:
         kit_root = cfg_data.get("kit_root") or resolve_sdk_dir(root)
+    kit_root_text = (str(cfg_data.get("kit_root"))
+                     if cfg_data.get("kit_root") else str(kit_root))
     kit_root = Path(kit_root)
     load_toolchain(kit_root, cfg_data["toolchain"]["id"])
     model = load_model(kit_root, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
     sdk_dir = resolve_sdk_dir(kit_root)
 
     path_tbl = cfg_data.get("path", {})
+    project_tbl = cfg_data.get("project", {})
     program_defs = {"sdk_dir": str(sdk_dir),
                     "sdk_path": str(sdk_dir),
+                    "kit_root": kit_root_text,
                     "work_dir": str(root), "work_path": str(root),
                     "sdk_drive": path_tbl.get("dos_sdk_drive", "d"),
                     "work_drive": path_tbl.get("dos_work_drive", "c")}
+    for _pk, _pv in project_tbl.items():
+        if isinstance(_pv, str):
+            program_defs[f"project_{_pk}"] = _pv
     for k, v in path_tbl.items():
         if isinstance(v, str):
             program_defs[k] = v
@@ -866,7 +1032,7 @@ def resolve_config(root, kit_root=None):
     for _tn, _tbl in cfg_data.get("tools", {}).items():
         if not isinstance(_tbl, dict):
             continue
-        for _fk in ("path", "args"):
+        for _fk in ("path", "args", "env"):
             if _fk not in _tbl:
                 continue
             _tbl[_fk] = _eval_tbl(_tbl[_fk], define_map, random_cache)
@@ -1035,14 +1201,21 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # A definition may only reference names from EARLIER in this order;
     # no mutual references (cycles are a config error).
     path_tbl = cfg_data.get("path", {})
+    project_tbl = cfg_data.get("project", {})
     program_defs = {
         "sdk_dir": str(sdk_dir),
         "sdk_path": str(sdk_dir),
+        # user directive: {kit_root} keeps the USER-WRITTEN form (no
+        # Path() str side effect)
+        "kit_root": str(cfg_data.get("kit_root") or kit_root),
         "work_dir": str(root),
         "work_path": str(root),
         "sdk_drive": str(path_tbl.get("dos_sdk_drive", "d")),
         "work_drive": str(path_tbl.get("dos_work_drive", "c")),
     }
+    for _pk, _pv in project_tbl.items():
+        if isinstance(_pv, str):
+            program_defs[f"project_{_pk}"] = _pv
     # [path] scalars join the namespace too (e.g. dos_sdk_path = "d:/"
     # is a USER definition living under [path])
     for k, v in path_tbl.items():
@@ -1416,17 +1589,25 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                     # escape normalization (mechanical) below
                     name = str(raw_name)
                     lines_out = []
+                    # NO LINE SPLIT (user directive 2026-12-13):
+                    # each token is written VERBATIM as one line — no
+                    # \n interpretation of any kind (a token carrying
+                    # "out\nthello.exe" is ONE line). Multi-line
+                    # content = multiple tokens (token = line) or real
+                    # newlines already present in the token.
                     for tok in rest[1:]:
-                        # accept BOTH escape forms (same contract as the
-                        # cmder branch): a real newline in a token and a
-                        # literal backslash-n BOTH split into lines —
-                        # {link_files} carries literal \n separators
-                        r = str(tok)
                         if isinstance(tok, list):
-                            lines_out.extend(tok)
+                            # token 内部可能带真换行（TOML 单转义 \n
+                            # 装载产物）——写出前归一为 newline 形态
+                            # （--dos → CRLF）：rsp 的多行内容由此而来
+                            lines_out.extend(
+                                str(t).replace("\r\n", "\n").replace(
+                                    "\n", newline)
+                                for t in tok)
                         else:
-                            for part in r.replace("\r\n", "\n").split("\n"):
-                                lines_out.extend(part.split("\\n"))
+                            lines_out.append(
+                                str(tok).replace("\r\n", "\n").replace(
+                                    "\n", newline))
                     # content conversion is the AUTHOR's decision
                     # (DOSPATH(...) macro) — write_file only controls the
                     # file FORMAT (newline/encoding via options)
@@ -1744,8 +1925,16 @@ def _build_mapping(cfg_data: dict, model: dict,
         return PLACEHOLDER_RE.sub(
             lambda mm: define_map.get(mm.group(2), mm.group(0)), v)
 
+    # contract keys: EMPTY source values must NOT shadow define_map
+    # (entry lives in [sources]; b.get("entry") is '' and the '' would
+    # overwrite the real value in the eval_map merge that follows)
+    def _nz(expanded, fallback):
+        return expanded if expanded else fallback
+
+    entry_expanded = _expand(b.get("entry", ""))
+    entry_dm = (define_map or {}).get("entry", "")
     mapping = {
-        "entry": _expand(b.get("entry", "")),
+        "entry": _nz(entry_expanded, entry_dm),
         "obj": _expand(b.get("obj", "")),
         "output": _expand(b.get("output", "")),
         "map": _expand(b.get("map", "")),

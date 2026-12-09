@@ -1,7 +1,8 @@
 # Microsoft BASIC Professional Development System 7.1 toolchain definition.
 #
 # 新架构（装载期求值）：工具与路径定义在 [tools]（表 = 工具实例，
-# type = windows/dos/internal；标量 = 普通定义）。占位符在配置装载
+# type = console/gui/dos/internal（windows 是 console 旧别名）；
+# 标量 = 普通定义）。占位符在配置装载
 # 时全部求值、结果定稿：
 #   {name}   定义替换（列表值空格连接）
 #   {+name}  '+' 连接
@@ -26,8 +27,8 @@ display_name = "Microsoft QuickBASIC Extended 7.1"
 config_version = "2.0.0"
 
 [tools]
-# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
-# builder 内建）。标量键同时是普通定义（可被引用）。
+# 工具实例表（type = console：host 直跑、输出进 log | gui：无输出 |
+# dos：DOSBox 内跑 | internal：builder 内建）。标量键同时是普通定义。
 dosbox_dir = "tools/dosbox-x"
 qbx_dir = "{dos_sdk_path}/tools/qbx71"
 
@@ -102,15 +103,16 @@ link_rsp = "{obj_dir}/link.rsp"
 # link_files：LINK 5.10 的 @rsp = 多行应答（一行一个提示）——
 # 行1 Object Modules（OBJ 空格连接）、行2 Run File、行3 List File
 # （空行 = 不生成 map）、行4 Libraries（行尾分号 = 应答终止）。
-# \n 分隔的多行字符串——write_file 单 token 写多行（每 \n 一行，
-# 文件尾部由 write_file 补 newline = LINK 需要的收尾空行）
-link_files = "{bas_objects}\\n{output}\\n\\n{standalone_lib}\\n;"
+# TOML 单转义 \n = 装载期真换行——write_file 原样输出（不拆行），
+# 写出时归一 --dos 行尾（CRLF）；文件尾部由 write_file 补 newline
+# = LINK 需要的收尾空行
+link_files = "{bas_objects}\n{output}\n\n{standalone_lib}\n;"
 
 # init 播种的骨架（BASIC 项目：entry 是 .bas，无 C 桩；sources 键名
 # 与 [phases] 引用一致）
 [skeleton]
 entry = "hello.bas"
-sources = ["bas_sources"]
+sources_seed = { entry = "hello.bas", bas_sources = ["{entry}"] }
 
 [model_discovery]
 models_dir = "toolchains/qbx71/models"

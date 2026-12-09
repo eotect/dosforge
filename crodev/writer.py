@@ -45,9 +45,12 @@ def _render_value(v) -> str:
         items = ", ".join(_render_value(x) for x in v)
         return f"[{items}]"
     s = str(v)
-    # TOML basic-string escape: backslashes and quotes must be escaped so
-    # values round-trip byte-exact.
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # TOML basic-string escape: backslashes/quotes AND control chars
+    # (newline/tab/CR) must be escaped so values round-trip byte-exact
+    # — a bare newline inside quotes is ILLEGAL TOML.
+    s = (s.replace("\\", "\\\\").replace('"', '\\"')
+          .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r"))
+    return '"' + s + '"'
 
 
 def _render_phases(phases: dict) -> str:
