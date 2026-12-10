@@ -37,6 +37,8 @@ BUILD.MAP
 build.ok
 outlist.txt
 link.rsp
+examples/*/*.map
+examples/*/*.MAP
 
 # Large binaries / installers (not tracked)
 *.exe
@@ -55,3 +57,6 @@ skills-main.zip
 *.hermes/
 sdk/tools/ 
 start_hermes.bat 
+
+# user-provided toolchains (symlinks)
+sdk/tools/watcom
