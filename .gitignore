@@ -37,3 +37,21 @@ BUILD.MAP
 build.ok
 outlist.txt
 link.rsp
+
+# Large binaries / installers (not tracked)
+*.exe
+*.msi
+*.zip
+skills-main/
+skills-main.zip
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+
+# crodev local state
+.crodev/
+*.hermes/
+sdk/tools/ 
+start_hermes.bat 

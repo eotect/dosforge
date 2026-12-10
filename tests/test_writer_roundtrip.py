@@ -16,7 +16,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.writer import write_project  # noqa: E402
+from dosforge.writer import write_project  # noqa: E402
 
 
 MINIMAL = {
@@ -61,7 +61,7 @@ class TestRoundTrip:
 
     def test_upgrade_refreeze_is_stable(self, tmp_path):
         """freeze -> write -> read -> freeze again must be idempotent."""
-        from crodev.writer import write_project
+        from dosforge.writer import write_project
         argv = [["tools/dosbox-x/dosbox-x.exe", "-c",
                  "d:\\tools\\tc201\\tcc.exe -ms -c -nd main.c"],
                 ["tools/dosbox-x/dosbox-x.exe", "-c",

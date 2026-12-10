@@ -10,8 +10,8 @@ import hashlib
 
 import pytest
 
-from crodev.assets import sha256_file, verify_assets
-from crodev.errors import CrodevError
+from dosforge.assets import sha256_file, verify_assets
+from dosforge.errors import CrodevError
 
 
 def write_asset(root, rel: str, content: bytes) -> str:

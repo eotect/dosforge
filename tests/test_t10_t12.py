@@ -16,9 +16,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-from crodev.builder import run_build
-from crodev.cli import list_toolchain_ids
-from crodev.init import run_init
+from dosforge.builder import run_build
+from dosforge.cli import list_toolchain_ids
+from dosforge.init import run_init
 
 
 def _sha(b: bytes) -> str:
@@ -108,7 +108,7 @@ class TestT10NewToolchainViaConfigOnly:
 
 
 class TestT12NoHardcodedLiterals:
-    TOOL_SOURCE = [Path("crodev")]  # directory: scan recursively
+    TOOL_SOURCE = [Path("dosforge")]  # directory: scan recursively
 
     BANNED = [
         "tc201", "openwatcom", "c0l.obj", "main_l.obj", "cl.lib",
@@ -119,10 +119,10 @@ class TestT12NoHardcodedLiterals:
         repo = Path(__file__).resolve().parent.parent
         checker = (repo / "scripts" / "check_no_hardcode.py").resolve()
         files = []
-        d = repo / "crodev"
+        d = repo / "dosforge"
         if d.is_dir():
             files.extend(d.rglob("*.py"))
-        main = repo / "crodev.py"
+        main = repo / "dosforge"
         if main.is_file():
             files.append(main)
         # the checker itself necessarily contains the banned patterns (they

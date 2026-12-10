@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.errors import CrodevError
-from crodev.template import check_model_marker
+from dosforge.errors import CrodevError
+from dosforge.template import check_model_marker
 
 
 class TestCheckModelMarker:

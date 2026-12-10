@@ -11,8 +11,8 @@ import re
 
 import pytest
 
-from crodev.builder import run_build
-from crodev.errors import CrodevError
+from dosforge.builder import run_build
+from dosforge.errors import CrodevError
 
 
 def _sha(content: bytes) -> str:
@@ -77,7 +77,7 @@ class TestBuildValidationFailures:
         # build a project under a spaced directory
         (tmp_path / "plain").mkdir()
         result_src = None
-        from crodev.builder import run_build as rb
+        from dosforge.builder import run_build as rb
         # create project via init-less manual copy of fixture logic: simplest
         # is to build the mock_project fixture at a clean path then rename
         # minimal manual project (same content as fixture but under spaced dir)

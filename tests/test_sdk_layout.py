@@ -20,7 +20,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.config import load_model, load_toolchain  # noqa: E402
+from dosforge.config import load_model, load_toolchain  # noqa: E402
 
 SDK = REPO / "sdk"
 
@@ -74,7 +74,7 @@ class TestBundledDefinitionsStillLoad:
         ("masm", "small", "MODEL: SMALL"),
     ])
     def test_all_definitions_load_and_markers_match(self, tc, model, marker):
-        from crodev.template import check_model_marker
+        from dosforge.template import check_model_marker
         m = load_model(SDK, tc, model)
         assert m["toolchain"] == tc
         check_model_marker(SDK / m["template"]["path"], marker)

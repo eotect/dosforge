@@ -19,9 +19,9 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.builder import run_build  # noqa: E402
-from crodev.errors import CrodevError  # noqa: E402
-from crodev.init import run_init  # noqa: E402
+from dosforge.builder import run_build  # noqa: E402
+from dosforge.errors import CrodevError  # noqa: E402
+from dosforge.init import run_init  # noqa: E402
 
 
 def _sha(b: bytes) -> str:

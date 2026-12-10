@@ -1,6 +1,6 @@
-# crodev 使用指南 —— 以"NASM Hello World 链接 Turbo C 库 printf"为例
+# dosforge 使用指南 —— 以"NASM Hello World 链接 Turbo C 库 printf"为例
 
-本指南以一个真实任务为主线，完整走一遍 crodev 的日常工作流：在 Windows 上写 NASM 汇编，在 DOSBox-X 里编译 C 桩、用 TLINK 链接 Turbo C 运行库，调用 `printf` 打印 "Hello, World!"。
+本指南以一个真实任务为主线，完整走一遍 dosforge 的日常工作流：在 Windows 上写 NASM 汇编，在 DOSBox-X 里编译 C 桩、用 TLINK 链接 Turbo C 运行库，调用 `printf` 打印 "Hello, World!"。
 
 > 架构决策与术语见《软件架构.md》；本指南只讲"怎么做"。
 > 命令统一用 `<venv-python> crodev.py ...` 形式（`<venv-python>` = `.venv\Scripts\python.exe`，下同）。
@@ -9,7 +9,7 @@
 
 ## 0. SDK 的默认位置
 
-crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
+dosforge 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
 
 仓库自带的 sdk/ 已含五套 toolchain 定义（tc201: small/large、cmder: daemon、openwatcom: small/flat、masm: small、qbx71: near/far——QuickBASIC Extended 7.1）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
 
@@ -17,7 +17,7 @@ crodev 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crode
 
 | 工具 | 用途 | 是否需要 DOS 环境 |
 |------|------|------------------|
-| Python 3.10+ | 运行 crodev | 否 |
+| Python 3.10+ | 运行 dosforge | 否 |
 | NASM | 汇编 `-f obj`（OMF 格式） | **否**（ADR-001：汇编器 Windows 原生运行） |
 | Turbo C 2.01 | tcc 编译 C 桩、TLINK、c0s.obj、cs.lib | 是（tcc/tlink 是 16 位 DOS 程序） |
 | DOSBox-X | 运行 tcc/tlink 与产物 | 是 |
@@ -49,7 +49,7 @@ myproj/（init 播种）
 
 装载规则（用户指令）：**全部在装载期求值**。项目 crodev.toml 的定义自上而下依次展开——`{name}` 引用、`$BUILD(...)`、`$DOSPATH(...)`、`{#name}` repeat、`{xxx}` 随机名——每条定义求值一次、结果定稿，后面的定义可以引用前面的。之后 phase 命令的渲染只是纯文本替换。
 
-这意味着：`crodev resolve` 可以输出一份**完全定稿**的 crodev.toml（所有占位符已变成具体值），保存后可直接替换原文件使用。
+这意味着：`dosforge resolve` 可以输出一份**完全定稿**的 crodev.toml（所有占位符已变成具体值），保存后可直接替换原文件使用。
 
 ## 2. kit 已就位：tc201 定义解读
 
@@ -273,7 +273,7 @@ extra_libs  = []                              # 额外库（链接时追加）
 
 **build 与 run 的分工**：build 的 DOS 命令走脚本（.bat：每条命令 `>> build.log` 捕获输出 + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；`run <dos-tool>` 直连（命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、**无 timeout**——想跑多久都行）。`write_file`/`cmder_ctrl` 是 builder 内建，不进脚本。判定启动者的依据是命令的**第一个 token**（工具引用，展开后反查 [tools.X]）。
 
-**失败时 crodev 会自动打印 build/build.log 的内容**（契约 §12），先读它。常见错误速查：
+**失败时 dosforge 会自动打印 build/build.log 的内容**（契约 §12），先读它。常见错误速查：
 
 | 错误码 | 含义 | 排查方向 |
 |--------|------|----------|
@@ -291,7 +291,7 @@ extra_libs  = []                              # 额外库（链接时追加）
 
 日志位置：Windows 侧 stderr；DOS 侧固定追加到 `build/build.log`。
 
-**改配置**：crodev.toml 是你的，直接编辑。`crodev set <key> <value>` 仍可用于脚本化改白名单字段（build.*/hooks.*，写前自动备份）。[toolchain]/[model] 的 id 变更走 migrate 命令。
+**改配置**：crodev.toml 是你的，直接编辑。`dosforge set <key> <value>` 仍可用于脚本化改白名单字段（build.*/hooks.*，写前自动备份）。[toolchain]/[model] 的 id 变更走 migrate 命令。
 
 ## 7. cmder daemon：DOS 里的命令执行器
 
@@ -314,7 +314,7 @@ dos_exit    = [["cmder_ctrl", "exit"]]                      # 关 daemon → box
 
 ## 8. 哨兵协议速查（§6.4，理解排错用）
 
-DOS 侧脚本由 crodev 生成并保证：开头删三个哨兵→所有输出追加 build.log→成功写 build.ok+exitcode 0→失败写 build.err+非 0→结尾 exit。Windows 侧判定：
+DOS 侧脚本由 dosforge 生成并保证：开头删三个哨兵→所有输出追加 build.log→成功写 build.ok+exitcode 0→失败写 build.err+非 0→结尾 exit。Windows 侧判定：
 
 | build.ok | build.err | 判定 |
 |----------|-----------|------|
@@ -328,20 +328,20 @@ DOS 侧脚本由 crodev 生成并保证：开头删三个哨兵→所有输出�
 ## 9. 命令速查
 
 ```
-crodev [--json] init <dir> --toolchain <id> --model <id> --kit-root <path>
-crodev [--json] build | clean | verify                （项目目录内执行）
-crodev [--json] run                                   （build + run phase）
-crodev [--json] run <tool> [args...]                  （工具启动器：dos 工具 direct argv 直连，无 timeout）
-crodev [--json] run phase:<name>                      （运行单个 phase）
-crodev [--dryrun] run ...                             （干跑：打印最终 argv/脚本，不执行）
-crodev [--json] resolve                               （输出全定稿 crodev.toml）
-crodev [--json] export <file>                         （导出全定稿配置为新 toml + schema 校验）
-crodev [--json] list-toolchains --kit-root <path>
-crodev [--json] list-models --toolchain <id> --kit-root <path>
-crodev [--json] upgrade-model-config                  （刷新 [tools]/[model] 资产字段）
-crodev [--json] migrate-model --to <id> --kit-root <path>
-crodev [--json] migrate-toolchain --to <id> --kit-root <path>
-crodev [--json] set <key> <value>                     （白名单：build.*/hooks.*）
+dosforge [--json] init <dir> --toolchain <id> --model <id> --kit-root <path>
+dosforge [--json] build | clean | verify                （项目目录内执行）
+dosforge [--json] run                                   （build + run phase）
+dosforge [--json] run <tool> [args...]                  （工具启动器：dos 工具 direct argv 直连，无 timeout）
+dosforge [--json] run phase:<name>                      （运行单个 phase）
+dosforge [--dryrun] run ...                             （干跑：打印最终 argv/脚本，不执行）
+dosforge [--json] resolve                               （输出全定稿 crodev.toml）
+dosforge [--json] export <file>                         （导出全定稿配置为新 toml + schema 校验）
+dosforge [--json] list-toolchains --kit-root <path>
+dosforge [--json] list-models --toolchain <id> --kit-root <path>
+dosforge [--json] upgrade-model-config                  （刷新 [tools]/[model] 资产字段）
+dosforge [--json] migrate-model --to <id> --kit-root <path>
+dosforge [--json] migrate-toolchain --to <id> --kit-root <path>
+dosforge [--json] set <key> <value>                     （白名单：build.*/hooks.*）
 ```
 
 `--json` 输出机器可读文档（`{"ok": true/false, ...}`，错误含 code/message/hint，用户绝对路径不外泄），适合编辑器任务集成。

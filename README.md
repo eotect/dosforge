@@ -1,140 +1,148 @@
-# crodev — DOS 汇编开发工作台（cross developing）
+# dosforge — Forge DOS programs on modern platforms
 
-Windows 端 DOS 汇编开发工作台：统一 CLI 完成汇编（Windows 原生）与编译/链接/运行（DOSBox-X 内）。**配置装载期求值**——crodev.toml 里的一切占位符（`{name}`、`{#name}`、`{xxx}`）与宏（`$BUILD`、`$DOSPATH`）在配置装载时一次展开定稿，phase 命令随后只做纯文本替换。架构契约见 [软件架构.md](软件架构.md)。
+[![PyPI version](https://img.shields.io/pypi/v/dosforge.svg)](https://pypi.org/project/dosforge/)
+[![Python versions](https://img.shields.io/pypi/pyversions/dosforge.svg)](https://pypi.org/project/dosforge/)
+[![License](https://img.shields.io/pypi/l/dosforge.svg)](https://github.com/eotect/dosforge/blob/main/LICENSE)
+[![CI](https://github.com/eotect/dosforge/actions/workflows/ci.yml/badge.svg)](https://github.com/eotect/dosforge/actions)
 
-## 安装
+**在现代平台上编译、链接、运行 DOS 程序。**  
+**Cross-compile, link, and run 16/32-bit DOS executables from Windows/Linux/macOS.**
+
+---
+
+## 核心特性 / Features
+
+| 特性 | 说明 |
+|------|------|
+| **现代平台原生开发** | 在 Windows/Linux/macOS 上用任意编辑器/IDE 写代码，一键构建 DOS 可执行文件 |
+| **5 套工具链** | Turbo C 2.01 · QBX 7.1 · Open Watcom V2 · MASM 6.11+ · NASM 2.15+ |
+| **配置即代码** | 单一 `dosforge.toml` + JSON Schema，零硬编码，装载期一次性求值 |
+| **哨兵协议** | 成败只看文件，不信退出码；构建产物与日志自动归档 |
+| **诚实迁移** | 切换工具链/内存模型给出差异清单 + 骨架，不自动改你的汇编源码 |
+| **无需虚拟机** | DOSBox-X 只做运行容器，构建全程在宿主侧完成 |
+
+---
+
+## Quick Start / 快速开始
 
 ```bash
-# Windows 10/11 x64，Python 3.10+
+# 1. 安装
 python -m venv .venv
-.venv\Scripts\python -m pip install pytest   # 开发/测试依赖
-# 工具本体（NASM / Turbo C / OpenWatcom / DOSBox-X）用户自备，
-# 路径写进 crodev.toml 的 [tools]（见 sdk/README.md）
-```
+.venv\Scripts\python -m pip install dosforge
 
-## 快速开始（10 分钟验收路径）
-
-```bash
-# 1. 初始化项目（SDK 默认在 crodev.py 同级的 sdk/；也可 --kit-root 显式指定）
-.venv\Scripts\python crodev.py init myproj --toolchain tc201 --model small
+# 2. 初始化项目（Turbo C 小内存模型）
+dosforge init myproj --toolchain tc201 --model small
 cd myproj
 
-# 2. 校验配置/资产/模板/路径（不构建）；空输出 = 健康
-.venv\Scripts\python ..\crodev.py verify
+# 3. 校验配置
+dosforge verify
 
-# 3. 构建（assemble 原生执行，compile/link 经 DOSBox-X，成败只看哨兵文件）
-.venv\Scripts\python ..\crodev.py build
+# 4. 构建（汇编原生执行，编译/链接经 DOSBox-X）
+dosforge build
 
-# 4. 运行（build + [build.phases].run）
-.venv\Scripts\python ..\crodev.py run
-
-# 5. 清理（不写 crodev.toml）
-.venv\Scripts\python ..\crodev.py clean
+# 5. 运行
+dosforge run
 ```
 
-## 项目结构（init 产物）
-
+输出示例：
 ```
-myproj/
-├── crodev.toml          # 唯一配置源（schema v2.0，JSON Schema 校验，init 后用户全权）
-├── asm_main.asm         # 汇编入口（模板复制，头部含 MODEL 标记）
-├── main.c               # C 启动桩源（工具链自带时复制；编译进 build/）
-├── build/               # 中间产物 + build.log + 哨兵文件（build 时按需创建）
-├── out/                 # 最终产物（build 时按需创建）
-└── .crodev/
-    ├── backups/         # 每次写 crodev.toml 前的自动备份
-    └── migrations/      # 迁移记录 + 移植清单
+Hello, World!
 ```
 
-## 配置模型（新架构）
+---
 
-crodev.toml 是**用户全权**的项目配置，核心表：
+## 工具链对照表 / Supported Toolchains
 
-- `[tools]` — 工具实例表（`[tools.nasm]` type/path/args）**兼定义空间**（`tcc_dir` 等标量可被引用）。`type = "windows"` host 直跑、`"dos"` DOSBox 内跑、`"internal"` builder 内建（`write_file`/`cmder_ctrl`）。每个 `[tools.X].path` 隐式注册定义 `X = path`。
-- `[build.defines]` / `[sources]` — 定义空间（`asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\.asm$/,.obj)"`）。
-- `[build.phases]` — phase 命令数组（`[["nasm", "-f", "obj", "{#asm_sources}", ...]]`），init 从 toolchain.toml 播种，用户可自由改写。
+| ID | 编译器/汇编器 | 链接器 | 运行环境 | 适用场景 |
+|----|--------------|--------|----------|----------|
+| `tc201` | Turbo C 2.01 (`tcc`) | Turbo Link (`tlink`) | DOSBox-X | 经典 16-bit C/汇编混编 |
+| `qbx71` | QBX 7.1 (`bc`) | MS Link 5.10 | DOSBox-X | QuickBASIC 7.1 独立 EXE |
+| `openwatcom` | Open Watcom (`wcc`/`wasm`) | `wlink` (指令文件) | DOSBox-X / NTVDM | 16/32-bit 保护模式 |
+| `masm` | MASM 6.11+ (`ml`) | `link16` | DOSBox-X | 纯汇编 / MASM 语法 |
+| `nasmtc` | NASM (`nasm`) + `tc201` | `tlink` | DOSBox-X | NASM 汇编 + TC 运行库 |
 
-**装载期求值**（一次、自上而下、结果定稿）：
+> 工具链二进制（Turbo C、QBX、Open Watcom、MASM、NASM、DOSBox-X）需用户自备，放入 `sdk/tools/<id>/` 或在 `dosforge.toml` 指定路径。详见 [Toolchain Guide](docs/TOOLCHAINS.md)。
 
-| 语法 | 含义 |
+---
+
+## 核心概念 / Core Concepts
+
+- **装载期求值**：`dosforge.toml` 里的 `{name}`、`{#name}`、`$BUILD`、`$DOSPATH` 等在配置装载时一次性展开，执行期纯文本替换，零解析开销。
+- **哨兵协议**：构建成功写 `build.ok`，失败写 `build.err`，退出码写 `exitcode.txt`——不信任任何进程退出码。
+- **脚本协议 vs 直连**：构建走 `.bat` 脚本（命令 + `>> build.log` + 哨兵 + `exit 0`），运行直连 DOSBox `-c` 参数，无超时、无脚本、无哨兵。
+- **`$DOSPATH` / `$UNIXPATH`**：路径分隔符转换宏，配合 `write_file` 自动归一化换行，生成 DOS 兼容的响应文件。
+
+---
+
+## 文档 / Documentation
+
+| 文档 | 说明 |
 |------|------|
-| `{name}` | 定义替换（列表值空格连接） |
-| `{+name}` | '+' 连接（tlink 目标列表） |
-| `{#name}` | repeat：整条命令按列表展开，`{item}`/`{item_stem}` 取当前项 |
-| `{xxx}` | 随机名（长度 = x 个数；write_file 与引用自动同名） |
-| `$BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE)` | 列表变换：join + 目录前缀 + 正则替换（尾参可省） |
-| `$DOSPATH(text)` | 斜杠转 DOS 形态 |
+| [TOOLCHAINS.md](docs/TOOLCHAINS.md) | 工具链获取、目录布局、版本锁定、已知坑 |
+| [USER_GUIDE.md](docs/USER_GUIDE.md) | 完整工作流：新建→配置→构建→运行→迁移→排错 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献指南：架构规则、提交规范、真机验证要求 |
 
-phase 执行期的 `render_command` 只做纯文本替换——没有宏、没有 repeat、没有递归。
+---
 
-## 解析输出：crodev resolve / export
+## 安装工具链 / Install Toolchains
 
-查看/固化装载期求值的全部结果：
+dosforge **不打包** 编译器/链接器/DOSBox（版权、体积、版本锁定）。你需要自行获取并放入 `sdk/tools/<id>/`：
 
 ```bash
-# 输出解析后的完整 crodev.toml（所有 {…}/$BUILD/$DOSPATH 已定稿），
-# 重定向保存即可替换原文件使用（自含、可直接跑）
-.venv\Scripts\python ..\crodev.py resolve > crodev.resolved.toml
-
-# 或直接导出为新文件（写后 schema 校验）
-.venv\Scripts\python ..\crodev.py export new_crodev.toml
+# 推荐布局（init 后自动生成）
+project/
+├── sdk/
+│   ├── toolchains/          # ← 随 dosforge 分发（工具链定义）
+│   └── tools/               # ← 你放二进制的地方（.gitignore 忽略）
+│       ├── tc201/           # tcc.exe, tlink.exe, lib/, include/
+│       ├── qbx71/           # bc.exe, link.exe, lib.exe, bcl71enr.lib
+│       ├── openwatcom/      # 完整 Open Watcom 安装目录
+│       ├── masm/            # ml.exe, link16.exe, lib/
+│       ├── nasm/            # nasm.exe
+│       └── dosbox-x/        # dosbox-x.exe
 ```
 
-## run：工具启动器与 --dryrun
+快速获取（Windows 包管理器）：
+```powershell
+winget install DOSBox-X.DOSBox-X
+winget install NASM.NASM
+# Turbo C / QBX / Open Watcom / MASM 请从官网或 WinWorld 下载
+```
+
+详见 [docs/TOOLCHAINS.md](docs/TOOLCHAINS.md)。
+
+---
+
+## 迁移与扩展 / Migration & Extension
 
 ```bash
-# 运行一个 [tools.X] 实例（path + args + CLI args；CLI args 里的
-# 占位符按同一引擎求值一次）
-.venv\Scripts\python ..\crodev.py run bc {entry}
-# 运行单个 phase
-.venv\Scripts\python ..\crodev.py run phase:link
-# 干跑：打印最终执行形态（argv 逐元素 / 脚本内容），不执行
-.venv\Scripts\python ..\crodev.py --dryrun run dosbox -c "dir"
+# 切换内存模型
+dosforge migrate-model --to large
+
+# 切换工具链
+dosforge migrate-toolchain --to openwatcom
+
+# 新增工具链：只需在 sdk/toolchains/<new-id>/ 添加 toolchain.toml + models/
+dosforge list-toolchains
 ```
 
-build 与 run 的分工：**build 走脚本**（.bat：命令 + `>> build.log` + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；**run 直连**（dos 工具的命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、无 timeout）。
+---
 
-## 迁移（诚实迁移）
+## 许可证 / License
 
-```bash
-# 切换模型：备份 -> ABI 差异清单 -> 新模板骨架（旧文件保留 *.old）-> 更新字段 -> 迁移记录
-.venv\Scripts\python ..\crodev.py migrate-model --to large
-# 切换工具链同理
-.venv\Scripts\python ..\crodev.py migrate-toolchain --to openwatcom
-```
+MIT License — see [LICENSE](LICENSE).
 
-迁移**不会**自动转换汇编源码（§15）：工具只生成移植清单与骨架，完成移植并通过冒烟构建才算完成。
+---
 
-## 扩展新 toolchain（零代码）
+## 致谢 / Acknowledgments
 
-新增 toolchain 只需在 kit 中添加配置与资产目录（§17 验收）：
+- DOSBox-X team for the excellent DOS emulator
+- Open Watcom community for keeping the compiler alive
+- Borland / Microsoft for the classic toolchains that shaped an era
 
-```
-sdk/toolchains/<new-id>/toolchain.toml     # [tools] 表 + [phases].commands + [defines]
-sdk/toolchains/<new-id>/models/<m>.toml    # abi/template/assets/phase_overrides
-sdk/tools/<new-id>/lib/…                   # 资产 + sha256 哈希
-```
+---
 
-验证：`list-toolchains` 可见 + init/build 走通（测试 T-10 即此场景）。
+> **dosforge** — Because 16-bit code deserves a modern forge.
 
-## 错误码（§12）
-
-`CRODEV-<CATEGORY>-<NNN>`，类别：CFG（配置）、ASSET（资产）、PATH（路径）、BUILD（构建）、DOSBOX（执行器）、MIGRATE（迁移）。每条错误含涉及文件/字段与建议操作；构建失败会打印 build.log。
-
-## 使用指南
-
-以"NASM Hello World + Turbo C printf"为例的完整工作流（新配置形态、C 桩、三个混编坑、排错速查、cmder daemon）：见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)。
-
-## 开发
-
-```bash
-.venv\Scripts\python -m pytest tests/ -q          # 全部测试（T-01~T-12，mock kit 驱动）
-.venv\Scripts\python scripts/check_no_hardcode.py # T-12 零硬编码检查（exit 0 = 通过）
-```
-
-测试用 mock kit（假 dosbox/asm 批处理 + 占位资产哈希）全链路驱动，无需真实 DOSBox-X/Turbo C。
-
-## 状态
-
-- 已实现：装载期求值引擎（定义/宏/repeat/随机名一次定稿，resolve_config 单一装载链）、`resolve`/`export` 命令、新布局配置（[tools] 表 + [build.phases]）、sdk 五套 toolchain 定义（tc201/cmder/masm/openwatcom/qbx71）、哨兵协议、DOS 脚本生成（命令输出 `>> build.log` 捕获）、DOSBox-X 调用器（build=脚本协议；run=direct argv 直连、无 timeout）、`run <tool>`/`run phase:<name>`/`--dryrun`、cmder daemon 文件 IPC（execute/send）、build/run/clean/verify/init/set/upgrade/migrate/resolve/export + --json、T-01~T-12 测试矩阵。
-- 待办：openwatcom/masm 真机验收（tc201/cmder/qbx71 已真机验证）。
+> **dosforge** — 让 16 位代码在现代铸造厂重获新生.

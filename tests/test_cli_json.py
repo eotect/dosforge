@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from crodev.cli import list_model_ids, list_toolchain_ids, run_list_json
-from crodev.errors import CrodevError
+from dosforge.cli import list_model_ids, list_toolchain_ids, run_list_json
+from dosforge.errors import CrodevError
 
 
 class TestDiscovery:

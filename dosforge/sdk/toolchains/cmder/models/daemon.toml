@@ -1,0 +1,31 @@
+# cmder daemon model.
+# cmder is a DOS command executor, not a compiler — the model exists for
+# schema compliance; the C sources / rsp / phases live in the USER's
+# crodev.toml (utils/cmder is the reference project).
+id = "daemon"
+display_name = "cmder daemon mode"
+toolchain = "cmder"
+config_version = "2.0.0"
+
+# Minimal ABI for cmder (not a traditional compiler)
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 2
+notes = "cmder is a DOS command executor, not a compiler"
+
+# No asm template: cmder projects are C projects (cmder.c + compile via
+# tcc through the daemon). The marker still gates model identity.
+[template]
+path = "toolchains/cmder/models/daemon.asm"
+model_marker = "MODEL: CMDER"
+
+[assets]
+# Dummy asset paths for schema compliance — not used by cmder.
+start_obj   = "tools/cmder/dummy.obj"
+main_obj    = "tools/cmder/dummy.obj"
+runtime_lib = "tools/cmder/dummy.lib"
+
+[phase_overrides]
+# model 级特化：无（cmder 无编译器 flags 维度）

@@ -1,4 +1,4 @@
-"""Tests for crodev init (contract §10 init, §4.4 write rules; T-01).
+"""Tests for dosforge init (contract §10 init, §4.4 write rules; T-01).
 
 init <dir> --toolchain <id> --model <id>:
   - creates crodev.toml with expanded [toolchain.tools]/[model.assets]/
@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.config import load_project
-from crodev.errors import CrodevError
-from crodev.init import run_init
+from dosforge.config import load_project
+from dosforge.errors import CrodevError
+from dosforge.init import run_init
 
 
 class TestInit:

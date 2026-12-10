@@ -21,8 +21,8 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.phase import render_command, evaluate  # noqa: E402
-from crodev.builder import expand_sources  # noqa: E402
+from dosforge.phase import render_command, evaluate  # noqa: E402
+from dosforge.builder import expand_sources  # noqa: E402
 
 
 class TestSourceListExpansion:

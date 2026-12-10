@@ -2,7 +2,7 @@
 
 Merge order: toolchain defaults -> model phase_overrides -> compare with
 frozen [model.phases] in crodev.toml. Drift must suggest
-'crodev upgrade-model-config'. Placeholders come from §7.3 table.
+'dosforge upgrade-model-config'. Placeholders come from §7.3 table.
 """
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import textwrap
 
 import pytest
 
-from crodev.config import load_model, load_toolchain, merge_configs
-from crodev.errors import CrodevError
+from dosforge.config import load_model, load_toolchain, merge_configs
+from dosforge.errors import CrodevError
 
 TOOLCHAIN_TOML = textwrap.dedent("""\
     id = "mock"

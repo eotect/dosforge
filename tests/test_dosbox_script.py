@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.dosbox import render_script
+from dosforge.dosbox import render_script
 
 
 class TestRenderScript:

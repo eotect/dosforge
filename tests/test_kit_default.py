@@ -1,6 +1,6 @@
 """Tests for the default kit location: <program dir>/sdk (contract §5.1).
 
-"主程序所在目录" = the directory containing crodev.py (the tool's own
+"主程序所在目录" = the directory containing dosforge (the tool's own
 home). When crodev.toml has no kit_root key, all kit lookups default to
 that sdk/ subdirectory. An explicit kit_root key always wins.
 
@@ -17,18 +17,18 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.config import load_model, load_toolchain  # noqa: E402
-from crodev.init import run_init  # noqa: E402
+from dosforge.config import load_model, load_toolchain  # noqa: E402
+from dosforge.init import run_init  # noqa: E402
 
 
 def program_home() -> Path:
-    """Mirror the implementation: crodev.py's directory."""
+    """Mirror the implementation: dosforge's directory."""
     return REPO
 
 
 class TestDefaultKitRoot:
     def test_program_home_sdk_exists(self):
-        # the shipped sdk/ directory lives next to crodev.py
+        # the shipped sdk/ directory lives next to dosforge
         assert (program_home() / "sdk" / "toolchains").is_dir()
 
     def test_load_toolchain_defaults_to_program_sdk(self):
@@ -42,7 +42,7 @@ class TestDefaultKitRoot:
         assert m["toolchain"] == "tc201"
 
     def test_load_unknown_toolchain_still_raises(self):
-        from crodev.errors import CrodevError
+        from dosforge.errors import CrodevError
         with pytest.raises(CrodevError) as ei:
             load_toolchain(program_home(), "ghost")
         assert ei.value.code == "CRODEV-CFG-005"
@@ -50,7 +50,7 @@ class TestDefaultKitRoot:
     def test_project_without_kit_key_resolves_to_program_sdk(self, tmp_path, monkeypatch):
         # a project whose crodev.toml omits kit_root: builder must fall back
         # to the program home sdk/. Simulate by chdir-free dependency lookup:
-        cfg_src = REPO / "crodev" / "config.py"
+        cfg_src = REPO / "dosforge" / "config.py"
         assert cfg_src.is_file()  # sanity; real project resolution tests below
 
     def test_init_without_kit_root_uses_program_sdk(self, tmp_path):
@@ -100,7 +100,7 @@ class TestBundledSdkAssets:
             for v in m["assets"].get("hashes", {}).values())
 
     def test_template_marker_matches_model(self):
-        from crodev.template import check_model_marker
+        from dosforge.template import check_model_marker
         m = load_model(program_home(), "tc201", "small")
         # must not raise (template.path is sdk-root-relative)
         check_model_marker(program_home() / "sdk" / m["template"]["path"],

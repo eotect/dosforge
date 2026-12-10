@@ -1,4 +1,4 @@
-"""T-12-adjacent baseline tests for crodev error-code foundation.
+"""T-12-adjacent baseline tests for dosforge error-code foundation.
 
 Contract reference: 软件架构.md §12 (错误处理).
 Every error must carry: code, human-readable message, involved file/field,
@@ -6,7 +6,7 @@ and an actionable hint. Code format: CRODEV-<CATEGORY>-<NNN>.
 """
 import pytest
 
-from crodev.errors import CrodevError, ERROR_CATEGORIES
+from dosforge.errors import CrodevError, ERROR_CATEGORIES
 
 
 class TestCrodevError:

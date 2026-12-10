@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.errors import CrodevError
-from crodev.pathpolicy import check_path_policy
+from dosforge.errors import CrodevError
+from dosforge.pathpolicy import check_path_policy
 
 
 class TestCheckPathPolicy:

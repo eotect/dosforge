@@ -18,8 +18,8 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.builder import run_build  # noqa: E402
-from crodev.init import run_init  # noqa: E402
+from dosforge.builder import run_build  # noqa: E402
+from dosforge.init import run_init  # noqa: E402
 
 
 def _sha(b: bytes) -> str:
@@ -149,7 +149,7 @@ class TestBuildLogCommands:
             "@echo off\r\nexit /b 3\r\n", encoding="utf-8", newline="")
         proj = tmp_path / "proj"
         run_init(proj, kit_root=kit, toolchain="fakec", model="medium")
-        from crodev.errors import CrodevError
+        from dosforge.errors import CrodevError
         with pytest.raises(CrodevError):
             run_build(proj)
         log = (proj / "build" / "build.log").read_text(encoding="utf-8", errors="replace")

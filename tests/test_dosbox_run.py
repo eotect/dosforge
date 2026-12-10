@@ -11,8 +11,8 @@ import textwrap
 
 import pytest
 
-from crodev.dosbox import run_dosbox
-from crodev.errors import CrodevError
+from dosforge.dosbox import run_dosbox
+from dosforge.errors import CrodevError
 
 
 FAKE_DOSBOX_BAT = (
@@ -96,7 +96,7 @@ class TestRunDosbox:
         # exits nonzero (e.g. propagating an inner failure) must still return,
         # so the caller can judge from sentinels; with no sentinels written,
         # §6.4 judges "unfinished".
-        from crodev.sentinel import SentinelSet, judge_sentinels
+        from dosforge.sentinel import SentinelSet, judge_sentinels
 
         bad = tmp_path / "bad_dosbox.bat"
         bad.write_text("@echo off\r\nexit /b 3\r\n", encoding="utf-8", newline="")
@@ -117,7 +117,7 @@ class TestRunDosbox:
     def test_inner_failure_propagates_through_sentinel(self, fake_dosbox, tmp_path):
         # inner script writes build.err + exitcode 2; dosbox exits 2; the
         # sentinel judge must report failure with exitcode 2
-        from crodev.sentinel import SentinelSet, judge_sentinels
+        from dosforge.sentinel import SentinelSet, judge_sentinels
 
         build = tmp_path / "b"
         build.mkdir()

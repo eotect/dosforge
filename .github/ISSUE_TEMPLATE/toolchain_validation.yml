@@ -1,0 +1,31 @@
+---
+name: Toolchain validation report
+about: Report real-hardware validation of a toolchain
+title: "[VALIDATION] <toolchain-id>"
+labels: ["validation", "toolchain"]
+assignees: ""
+---
+
+## Toolchain
+- ID: 
+- Version/commit tested: 
+
+## Environment
+- Windows version: 
+- DOSBox-X version: 
+- Toolchain binaries (versions/paths): 
+
+## Validation results
+| Command | Expected | Actual | Pass/Fail |
+|---------|----------|--------|-----------|
+| `init` | creates crodev.toml + templates | | |
+| `build` | rc=0, sentinel files, exe produced | | |
+| `run` | DOS output matches source | | |
+
+## Issues / Deviations
+
+
+## crodev.toml used
+
+## Additional notes
+

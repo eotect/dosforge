@@ -8,8 +8,8 @@ import json
 
 import pytest
 
-from crodev.errors import CrodevError
-from crodev.schema import SCHEMA_DIR, load_schema, validate
+from dosforge.errors import CrodevError
+from dosforge.schema import SCHEMA_DIR, load_schema, validate
 
 # ---------------------------------------------------------------------------
 # fixtures covering the contract schemas

@@ -1,6 +1,6 @@
 """Tests for phase command rendering (contract §7.3 placeholder table).
 
-Placeholders come from crodev.toml [build] and [model.assets]:
+Placeholders come from dosforge.toml [build] and [model.assets]:
 {entry} {obj} {output} {map} {log} {start_obj} {main_obj}
 {runtime_lib} {user_lib}
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.errors import CrodevError
-from crodev.phase import extract_placeholders, render_command
+from dosforge.errors import CrodevError
+from dosforge.phase import extract_placeholders, render_command
 
 
 class TestRenderCommand:

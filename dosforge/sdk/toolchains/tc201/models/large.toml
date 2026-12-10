@@ -1,0 +1,29 @@
+# Turbo C large memory model (contract §9.2).
+# ABI notes: far code + far data; globals/statics still capped at 64K per
+# segment. Strings live in far segments — pass segment:offset to printf.
+# cdecl: the CALLER cleans the stack (add sp, 2*near-args).
+id = "large"
+display_name = "Turbo C Large"
+config_version = "2.0.0"
+toolchain = "tc201"
+
+[abi]
+pointer_width = 32
+return_instruction = "retf"
+extern_call_instruction = "call far"
+stack_cleanup_unit = 2
+notes = "far 代码 + far 数据；全局/静态数据仍限 64K 段；cdecl 调用方清栈（远指针 4 字节/个）"
+
+[template]
+path = "toolchains/tc201/large/template/asm_main.asm"
+model_marker = "MODEL: LARGE"
+
+[assets]
+# USER-SUPPLIED (contract §1.2) — copy from your Turbo C distribution:
+start_obj   = "{dos_sdk_path}/tools/tc201/lib/c0l.obj"
+runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cl.lib"
+# add hashes after copying real files (see tc201/models/small.toml)
+
+[phase_overrides]
+# model 级特化：c_flags 是 model 唯一的差异维度（-ml）
+c_flags = "-ml"

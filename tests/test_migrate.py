@@ -13,9 +13,9 @@ from __future__ import annotations
 import pytest
 import tomllib
 
-from crodev.errors import CrodevError
-from crodev.init import run_init
-from crodev.migrate import migrate_model, upgrade_model_config
+from dosforge.errors import CrodevError
+from dosforge.init import run_init
+from dosforge.migrate import migrate_model, upgrade_model_config
 
 
 @pytest.fixture()

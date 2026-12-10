@@ -1,9 +1,9 @@
-"""Tests for the user's compile-phase configuration + `crodev init .`.
+"""Tests for the user's compile-phase configuration + `dosforge init .`.
 
 1. tc201 toolchain.toml [phases.compile] compiles the C-side main.c stub
    (contract §8.1) inside DOSBox — the args must reference the stub source
    and produce main_s.obj consumed by the link phase via {main_obj}.
-2. `crodev init .` initializes the CURRENT directory; project name = the
+2. `dosforge init .` initializes the CURRENT directory; project name = the
    current directory's name (§10 init).
 """
 from __future__ import annotations
@@ -18,10 +18,10 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.config import load_toolchain, load_model, merge_configs  # noqa: E402
-from crodev.init import run_init  # noqa: E402
-from crodev.builder import run_build  # noqa: E402
-from crodev.errors import CrodevError  # noqa: E402
+from dosforge.config import load_toolchain, load_model, merge_configs  # noqa: E402
+from dosforge.init import run_init  # noqa: E402
+from dosforge.builder import run_build  # noqa: E402
+from dosforge.errors import CrodevError  # noqa: E402
 
 SDK = REPO / "sdk"
 

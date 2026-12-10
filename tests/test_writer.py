@@ -9,9 +9,9 @@ from __future__ import annotations
 import pytest
 import tomllib
 
-from crodev.errors import CrodevError
-from crodev.init import run_init
-from crodev.writer import apply_edit, backup_project, write_project
+from dosforge.errors import CrodevError
+from dosforge.init import run_init
+from dosforge.writer import apply_edit, backup_project, write_project
 
 
 @pytest.fixture()
@@ -62,7 +62,7 @@ class TestWriteProject:
         assert (project / "crodev.toml").read_text(encoding="utf-8") == original
 
     def test_set_whitelist_enforced(self, project):
-        from crodev.writer import set_project_field
+        from dosforge.writer import set_project_field
         set_project_field(project, "build.timeout_seconds", 30)
         data = tomllib.loads((project / "crodev.toml").read_text(encoding="utf-8"))
         assert data["build"]["timeout_seconds"] == 30

@@ -1,4 +1,4 @@
-"""Tests for the crodev.py CLI entry point (§10 argv surface).
+"""Tests for the dosforge CLI entry point (§10 argv surface).
 
 Exercises the real argparse dispatch end-to-end against the mock kit:
 init/build/verify/list/set, --json output, and error exit codes.
@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO))
 
 def _run(argv, cwd):
     import subprocess
-    return subprocess.run([sys.executable, str(REPO / "crodev.py"), *argv],
+    return subprocess.run([sys.executable, str(REPO / "dosforge"), *argv],
                           cwd=cwd, capture_output=True, text=True, timeout=120)
 
 

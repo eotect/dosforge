@@ -19,9 +19,9 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.builder import TOOL_OPTION_KEYS, _check_tools_available  # noqa: E402
-from crodev.dosbox import build_dosbox_command  # noqa: E402
-from crodev.errors import CrodevError  # noqa: E402
+from dosforge.builder import TOOL_OPTION_KEYS, _check_tools_available  # noqa: E402
+from dosforge.dosbox import build_dosbox_command  # noqa: E402
+from dosforge.errors import CrodevError  # noqa: E402
 
 
 class TestDosboxArgsCommand:
@@ -51,7 +51,7 @@ class TestDosboxArgsCommand:
     def test_multi_token_string_is_split(self):
         # builder splits the frozen single string into argv tokens
         args = "-conf F:\\vms\\dosbox-x\\dosbox-x.conf -fastlaunch"
-        from crodev.builder import _split_args
+        from dosforge.builder import _split_args
         assert _split_args(args) == ["-conf", "F:\\vms\\dosbox-x\\dosbox-x.conf",
                                      "-fastlaunch"]
 
@@ -86,7 +86,7 @@ class TestDosboxArgsEndToEnd:
         )
         (mock_project / "crodev.toml").write_text(toml, encoding="utf-8",
                                                   newline="")
-        from crodev.builder import run_build
+        from dosforge.builder import run_build
         run_build(mock_project)
         # the fake dosbox .bat records its full argv next to itself; the
         # user option must appear there (frozen toml -> builder -> argv)

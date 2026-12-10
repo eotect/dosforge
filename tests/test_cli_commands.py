@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.builder import run_build
-from crodev.cli import run_clean, run_command, run_verify
-from crodev.errors import CrodevError
+from dosforge.builder import run_build
+from dosforge.cli import run_clean, run_command, run_verify
+from dosforge.errors import CrodevError
 
 
 class TestClean:

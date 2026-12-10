@@ -22,10 +22,10 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from crodev.builder import run_build  # noqa: E402
-from crodev.cli import run_command  # noqa: E402
-from crodev.errors import CrodevError  # noqa: E402
-from crodev.init import run_init  # noqa: E402
+from dosforge.builder import run_build  # noqa: E402
+from dosforge.cli import run_command  # noqa: E402
+from dosforge.errors import CrodevError  # noqa: E402
+from dosforge.init import run_init  # noqa: E402
 
 
 def _sha(b: bytes) -> str:
@@ -150,7 +150,7 @@ class TestDosboxSpawnPrecheck:
     def test_dosbox_guard_names_missing_path(self, tmp_path):
         """Site 3: dosbox.py Popen — run_dosbox's own guard fires with a
         named-file CRODEV error when the executable is absent."""
-        from crodev.dosbox import run_dosbox
+        from dosforge.dosbox import run_dosbox
         script = tmp_path / "s.bat"
         script.write_text("@echo off\r\nexit 0\r\n", encoding="utf-8", newline="")
         with pytest.raises(CrodevError) as ei:
@@ -162,7 +162,7 @@ class TestDosboxSpawnPrecheck:
 
 class TestRunPhasePrecheck:
     def test_run_command_missing_tool_same_diagnosis(self, tmp_path):
-        """Site 4: crodev run (run-phase re-execution) inherits the same
+        """Site 4: dosforge run (run-phase re-execution) inherits the same
         precheck — no bare OS error when tools are absent."""
         kit = make_kit(tmp_path, with_run_phase=True)
         proj = tmp_path / "proj"

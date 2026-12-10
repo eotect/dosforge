@@ -1,0 +1,35 @@
+---
+name: Bug report
+about: Report a bug in crodev
+title: "[BUG] "
+labels: ["bug"]
+assignees: ""
+---
+
+## Environment
+- Windows version (`ver`): 
+- Python version (`python --version`): 
+- crodev version (`python crodev.py --version` or commit): 
+- Toolchain (`tcc --version` / `link /?` / `dosbox-x --version` / `nasm -v`): 
+
+## crodev.toml (sanitized)
+```toml
+# paste relevant sections: [tools], [build.phases], [build.defines], [path]
+```
+
+## Build log
+```
+# paste build/build.log (from failed build)
+```
+
+## Expected behavior
+
+
+## Actual behavior
+
+
+## Steps to reproduce
+
+
+## Additional context / screenshots
+

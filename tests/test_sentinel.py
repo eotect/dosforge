@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from crodev.errors import CrodevError
-from crodev.sentinel import SentinelJudge, SentinelSet, judge_sentinels
+from dosforge.errors import CrodevError
+from dosforge.sentinel import SentinelJudge, SentinelSet, judge_sentinels
 
 
 @pytest.fixture()

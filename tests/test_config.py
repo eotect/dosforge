@@ -10,8 +10,8 @@ import textwrap
 
 import pytest
 
-from crodev.config import ProjectConfig, load_project
-from crodev.errors import CrodevError
+from dosforge.config import ProjectConfig, load_project
+from dosforge.errors import CrodevError
 
 VALID_TOML = textwrap.dedent("""\
     schema_version = "2.0"

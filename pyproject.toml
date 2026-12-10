@@ -1,13 +1,47 @@
 [project]
-name = "crodev"
+name = "dosforge"
 version = "0.1.0"
-description = "DOS assembly development workbench (cross developing) - Windows-side orchestrator"
+description = "Forge DOS programs on modern platforms — cross-compile, link, and run 16/32-bit DOS executables from Windows/Linux/macOS"
+readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.10"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Embedded Systems",
+    "Topic :: System :: Emulators",
+]
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[project.urls]
+Homepage = "https://github.com/eotect/dosforge"
+Repository = "https://github.com/eotect/dosforge"
+Issues = "https://github.com/eotect/dosforge/issues"
+
+[project.entry-points]
+console_scripts = { "dosforge" = "dosforge:main" }
+
+[tool.setuptools]
+packages = ["dosforge"]
+package-data = { "dosforge" = ["schema/*", "sdk/toolchains/**/*"] }
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"

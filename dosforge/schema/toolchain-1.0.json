@@ -1,0 +1,181 @@
+{
+  "$id": "toolchain-1.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "toolchain.toml (contract §9.1)",
+  "type": "object",
+  "required": [
+    "id",
+    "display_name",
+    "config_version",
+    "tools"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "config_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "phases": {
+      "type": "object",
+      "required": [
+        "order"
+      ],
+      "properties": {
+        "order": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "console",
+                  "gui",
+                  "dos",
+                  "internal",
+                  "windows"
+                ],
+                "description": "console (or legacy alias 'windows') = capture+log; gui = DEVNULL no output; dos = runs inside DOSBox (script >> build.log); internal = builder builtin"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "file": {
+                "type": "boolean",
+                "default": true,
+                "description": "false = path is NOT a binary (shell snippet / DOS command); skips the existence precheck"
+              },
+              "env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "environment variables K=V injected when a command references this tool (host subprocess env, or `set K=V` inside DOSBox)"
+              }
+            },
+            "required": [
+              "path",
+              "type"
+            ]
+          }
+        ]
+      }
+    },
+    "defines": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "model_discovery": {
+      "type": "object",
+      "required": [
+        "models_dir"
+      ],
+      "properties": {
+        "models_dir": {
+          "type": "string"
+        }
+      }
+    },
+    "path": {
+      "type": "object",
+      "description": "path/dos-drive definitions (merged into the seeded crodev.toml verbatim)",
+      "additionalProperties": true
+    },
+    "build": {
+      "type": "object",
+      "description": "build skeleton seeded into crodev.toml [build] (obj_dir/out_dir/output/log/timeout_seconds + sentinels/defines/hooks/phases)",
+      "additionalProperties": true
+    },
+    "skeleton": {
+      "type": "object",
+      "description": "init seeding skeleton: entry/stub file names, extra_sources (toolchain source-template pool), sources_seed ([sources] content)",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "stub": {
+          "type": "string"
+        },
+        "extra_sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources_seed": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
