@@ -4,10 +4,7 @@
   "title": "crodev project file (contract §4.2)",
   "type": "object",
   "required": [
-    "schema_version",
-    "project",
-    "toolchain",
-    "model",
+    "a",
     "build"
   ],
   "properties": {
@@ -72,20 +69,11 @@
     },
     "build": {
       "type": "object",
-      "required": [
-        "output",
-        "log",
-        "timeout_seconds",
-        "sentinels"
-      ],
       "properties": {
         "entry": {
           "type": "string"
         },
         "obj": {
-          "type": "string"
-        },
-        "output": {
           "type": "string"
         },
         "map": {

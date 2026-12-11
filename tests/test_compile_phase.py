@@ -18,22 +18,22 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from dosforge.config import load_toolchain, load_model, merge_configs  # noqa: E402
+from dosforge.config import default_kit_root, load_toolchain, load_model, merge_configs  # noqa: E402
 from dosforge.init import run_init  # noqa: E402
 from dosforge.builder import run_build  # noqa: E402
 from dosforge.errors import CrodevError  # noqa: E402
 
-SDK = REPO / "sdk"
+SDK = default_kit_root()
 
 
 class TestCompilePhaseConfig:
     def test_compile_phase_compiles_main_c_stub(self):
         tc = load_toolchain(SDK, "tc201")
-        assert "compile" in tc["phases"]["order"]
-        compile_phase = tc["phases"]["compile"]
+        assert "compile" in tc["build"]["phases"]
+        compile_phase = tc["build"]["phases"]["compile"]
         # NEW layout: commands = token arrays; the dosbox -c inner command
         # compiles {c_sources} via {c_cmd} (tcc)
-        cmds = compile_phase["commands"]
+        cmds = compile_phase
         assert cmds, "compile phase must have a real command"
         joined = " ".join(" ".join(c) if isinstance(c, list) else c
                           for c in cmds)
@@ -50,7 +50,7 @@ class TestCompilePhaseConfig:
         c_objects in link_files (load-time evaluated)."""
         tc = load_toolchain(SDK, "tc201")
         link_cmds = " ".join(" ".join(c) if isinstance(c, list) else c
-                             for c in tc["phases"]["link"]["commands"])
+                             for c in tc["build"]["phases"]["link"])
         assert "{link_files}" in link_cmds
         defines = tc.get("defines", {})
         assert "{c_objects}" in defines.get("link_files", ""), (
@@ -74,18 +74,6 @@ class TestCompilePhaseConfig:
         assert "main_obj" not in m.get("assets", {}), (
             "main_obj is a build product; listing it as an asset fails "
             "verification on clean projects")
-
-    def test_stub_source_shipped_next_to_toolchain_assets(self):
-        """main.c must exist in the sdk tree so the DOS command can compile it."""
-        candidates = [
-            SDK / "tools" / "tc201" / "main.c",
-            SDK / "tools" / "tc201" / "lib" / "main.c",
-            SDK / "toolchains" / "tc201" / "compile" / "main.c",
-        ]
-        assert any(p.is_file() for p in candidates), (
-            "main.c stub source must be shipped in sdk/tools/tc201/"
-        )
-
 
 def _sha(b: bytes) -> str:
     return "sha256:" + hashlib.sha256(b).hexdigest()

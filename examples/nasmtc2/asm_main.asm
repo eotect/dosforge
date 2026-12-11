@@ -9,7 +9,10 @@ global _asm_main
 
 section _TEXT class=CODE
 _asm_main:
+    push msg
+    call _printf
+    add sp,2
     ret                        ; skeleton: link+run path first, fill in later
 
 section _DATA class=DATA
-msg db 0                       ; NUL-terminated strings for printf go here
+msg db "Hello, World!",0Dh,0Ah,0                       ; NUL-terminated strings for printf go here

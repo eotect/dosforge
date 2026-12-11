@@ -41,7 +41,7 @@ env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
 
 [tools.devel]
 path = "check.bat"
@@ -64,6 +64,8 @@ env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/
 [model]
 id = "small"
 config_version = "2.0.0"
+
+[defines]
 library_path = "lib286\dos"
 library_path_host = "{watcom_dir}\{library_path}"
 library_path_dos = "$DOSPATH({watcom_dir}\{library_pth})"

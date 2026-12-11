@@ -32,7 +32,7 @@ qbx_dir = "{dos_sdk_path}/tools/qbx71"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
 
 [tools.devel]
 path = "$DOSPATH(set PATH={qbx_dir};%PATH%)"
@@ -58,6 +58,8 @@ type = "dos"
 [model]
 id = "near"
 config_version = "2.0.0"
+
+[defines]
 standalone_lib = "{qbx_dir}/bcl71enr.lib"
 runtime_lib = "{qbx_dir}/brt71enr.lib"
 

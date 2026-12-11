@@ -22,28 +22,53 @@ MODEL_SCHEMA = "model-1.0.json"
 
 
 def program_home() -> "Path":
-    """The directory containing crodev.py — the tool's install home."""
-    return Path(__file__).resolve().parent.parent
+    """The directory containing dosforge package — the tool's install home."""
+    return Path(__file__).resolve().parent
+
+
+def bundled_sdk_dir() -> "Path":
+    """The sdk/ directory shipped INSIDE the package (always exists)."""
+    return program_home() / "sdk"
+
+
+def user_sdk_dir() -> "Path":
+    """User-level sdk root (OS convention, user manages the content).
+
+    Resolution follows platform conventions (no third-party deps):
+      Windows: %APPDATA%\\dosforge\\sdk
+      macOS:   ~/Library/Application Support/dosforge/sdk
+      Linux:   $XDG_CONFIG_HOME/dosforge/sdk, else ~/.config/dosforge/sdk
+    The directory may NOT exist; callers must check before use.
+    """
+    import os
+    import sys
+
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA")
+        if base:
+            return Path(base) / "dosforge" / "sdk"
+        return Path.home() / "AppData" / "Roaming" / "dosforge" / "sdk"
+    if sys.platform == "darwin":
+        return (Path.home()
+                / "Library" / "Application Support" / "dosforge" / "sdk")
+    # Linux/other: XDG
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "dosforge" / "sdk"
 
 
 def default_kit_root() -> "Path":
-    """§5.1 SDK default location.
+    """§5.1 kit_root default: USER sdk if present, else the bundled sdk.
 
-    The SDK location depends on context:
-    - Source tree (dev): <repo>/sdk (next to crodev/ package dir)
-    - Installed package: <package>/sdk (inside the package)
-
-    Detect by checking which layout exists.
+    Precedence (single kit_root concept):
+      1. --kit-root CLI argument (handled by callers)
+      2. user sdk directory (user_sdk_dir), if it exists
+      3. bundled in-package sdk (dosforge/sdk) — always exists
     """
-    pkg = program_home()  # directory containing config.py
-    # Source tree layout: sdk/ is sibling of crodev/ package dir
-    if (pkg.parent / "sdk" / "toolchains").is_dir():
-        return pkg.parent / "sdk"
-    # Installed package layout: sdk/ is inside the package
-    if (pkg / "sdk" / "toolchains").is_dir():
-        return pkg / "sdk"
-    # Fallback: source tree layout (for CI where toolchains might be missing)
-    return pkg.parent / "sdk"
+    user = user_sdk_dir()
+    if (user / "toolchains").is_dir():
+        return user
+    return bundled_sdk_dir()
 
 
 def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
@@ -56,20 +81,11 @@ def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
     This function is idempotent - calling it multiple times returns the same result.
     """
     root = Path(kit_root)
-    # If it's an absolute path and already contains toolchains/, use it directly
-    if root.is_absolute() and (root / "toolchains").is_dir():
-        return root
-    if (root / "sdk" / "toolchains").is_dir():
-        return root / "sdk"
+    # kit_root 已经是 sdk 目录本身（含 toolchains/）→ 原样返回
     if (root / "toolchains").is_dir():
         return root
-    # Fallback: check the crodev package directory (where config.py lives)
-    # for sdk/toolchains/ — this handles the installed package case
-    pkg_root = Path(__file__).resolve().parent  # crodev package dir
-    if (pkg_root / "sdk" / "toolchains").is_dir():
-        return pkg_root / "sdk"
-    # neither layout matches; return kit root as-is so loaders raise CFG-005
-    # with a path that shows what was looked for
+    # 否则按 <kit_root>/sdk 布局规范化；若两者都不含 toolchains/，
+    # 仍返回 <kit_root>/sdk，让 load_* 报错时显示它查过的路径。
     return root / "sdk"
 
 
@@ -207,13 +223,46 @@ def load_project(root: Path | str) -> "ProjectConfig":
     return ProjectConfig(data, root)
 
 
-def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
-    """Load sdk/toolchains/<id>/toolchain.toml (contract §7.1 input 2)."""
+def resolve_toolchain_path(kit_root: Path | str, toolchain_id: str) -> "Path":
+    """Two-level lookup for toolchain.toml (user directive):
+      1. {kit_root}/toolchains/<id>/toolchain.toml
+      2. bundled in-package sdk/toolchains/<id>/toolchain.toml (fallback)
+    Returns the first existing path; caller raises CFG-005 listing both
+    if neither exists."""
     base = resolve_sdk_dir(Path(kit_root))
-    path = base / "toolchains" / toolchain_id / "toolchain.toml"
+    primary = base / "toolchains" / toolchain_id / "toolchain.toml"
+    if primary.is_file():
+        return primary
+    bundled = bundled_sdk_dir() / "toolchains" / toolchain_id / "toolchain.toml"
+    return bundled
+
+
+def resolve_model_path(kit_root: Path | str, toolchain_id: str,
+                       model_id: str) -> "Path":
+    """Two-level lookup for models/<id>.toml (user directive):
+      1. {kit_root}/toolchains/<tc>/models/<id>.toml
+      2. bundled in-package fallback (same layout as toolchain)
+    Returns the first existing path."""
+    base = resolve_sdk_dir(Path(kit_root))
+    primary = base / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
+    if primary.is_file():
+        return primary
+    bundled = (bundled_sdk_dir() / "toolchains" / toolchain_id
+               / "models" / f"{model_id}.toml")
+    return bundled
+
+
+def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
+    """Load sdk/toolchains/<id>/toolchain.toml (contract §7.1 input 2).
+    Two-level lookup: kit_root first, bundled sdk as fallback (§5.1)."""
+    path = resolve_toolchain_path(kit_root, toolchain_id)
     if not path.is_file():
-        raise _fail(5, f"toolchain not found: {toolchain_id!r}", file=str(path),
-                    hint="run 'crodev list-toolchains' to see available toolchains")
+        bundled = bundled_sdk_dir() / "toolchains" / toolchain_id / "toolchain.toml"
+        raise _fail(5, f"toolchain not found: {toolchain_id!r}",
+                    file=str(path),
+                    hint="searched: " + str(path) +
+                         (" and " + str(bundled) if path != bundled else "") +
+                         "; run 'crodev list-toolchains' to see available toolchains")
     data = _load_toml(path)
     _validate_doc(data, TOOLCHAIN_SCHEMA, path)
     if data.get("id") != toolchain_id:
@@ -223,12 +272,17 @@ def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
 
 
 def load_model(kit_root: Path | str, toolchain_id: str, model_id: str) -> dict[str, Any]:
-    """Load sdk/toolchains/<tc>/models/<id>.toml and check its toolchain link (§9.3)."""
-    base = resolve_sdk_dir(Path(kit_root))
-    path = base / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
+    """Load sdk/toolchains/<tc>/models/<id>.toml and check its toolchain link (§9.3).
+    Two-level lookup: kit_root first, bundled sdk as fallback (§5.1)."""
+    path = resolve_model_path(kit_root, toolchain_id, model_id)
     if not path.is_file():
-        raise _fail(5, f"model not found: {model_id!r} (toolchain {toolchain_id!r})", file=str(path),
-                    hint="run 'crodev list-models --toolchain " + toolchain_id + "' to see available models")
+        bundled = (bundled_sdk_dir() / "toolchains" / toolchain_id
+                   / "models" / f"{model_id}.toml")
+        raise _fail(5, f"model not found: {model_id!r} (toolchain {toolchain_id!r})",
+                    file=str(path),
+                    hint="searched: " + str(path) +
+                         (" and " + str(bundled) if path != bundled else "") +
+                         "; run 'crodev list-models --toolchain " + toolchain_id + "' to see available models")
     data = _load_toml(path)
     _validate_doc(data, MODEL_SCHEMA, path)
     if data.get("toolchain") != toolchain_id:

@@ -237,12 +237,16 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
         problems.append(str(exc))
         return problems
 
-    try:
-        from dosforge.config import resolve_sdk_dir as _rsd
-        check_model_marker(_rsd(kit_root) / model["template"]["path"],
-                           model["template"]["model_marker"])
-    except CrodevError as exc:
-        problems.append(str(exc))
+    # template marker: only when the model declares [template] (not a
+    # special section — absent = nothing to verify)
+    template = model.get("template")
+    if isinstance(template, dict) and template.get("path"):
+        try:
+            from dosforge.config import resolve_sdk_dir as _rsd
+            check_model_marker(_rsd(kit_root) / template["path"],
+                               template.get("model_marker", ""))
+        except CrodevError as exc:
+            problems.append(str(exc))
 
     # tool availability: same early diagnosis as build (§11, user-reported)
     try:

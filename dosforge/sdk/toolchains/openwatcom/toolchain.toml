@@ -61,6 +61,17 @@ path = "{watcom_dir_host}/wlink.exe"
 type = "console"
 env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/dos"]
 
+[sources]
+c_sources = ["template/main.c","template/say.c"]
+asm_sources = ["template/asm_main.asm"]
+extra_libs = ["graph.lib"]
+
+[defines]
+library_path = "lib286\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clibs.lib"
+
 [build]
 obj_dir = "build"
 out_dir = "out"
@@ -96,12 +107,3 @@ link = [
   ["ntvdm32", "-c", "{output}"],
 ]
 
-[skeleton]
-entry = "asm_main.asm"
-stub = "main.c"
-stub_src = "template/main.c"
-extra_sources = ["template/say.c"]
-sources_seed = { entry = "main.c", c_sources = ["{entry}", "say.c"], asm_sources = ["asm_main.asm"], extra_libs = ["graph.lib"] }
-
-[model_discovery]
-models_dir = "toolchains/openwatcom/models"

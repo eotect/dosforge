@@ -103,6 +103,23 @@ def mock_kit(tmp_path):
         '',
         '[model_discovery]',
         'models_dir = "toolchains/mock/models"',
+        '',
+        '[build]',
+        'output = "out/app.exe"',
+        'log = "build/build.log"',
+        'timeout_seconds = 60',
+        '',
+        '[build.sentinels]',
+        'ok = "build.ok"',
+        'err = "build.err"',
+        'exitcode = "exitcode.txt"',
+        '',
+        '[build.phases]',
+        'assemble = [["asm", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]',
+        'link = [["linker", "-c", "copy /b {start_obj}+{+asm_objects} {output}"]]',
+        '',
+        '[sources]',
+        'asm_main = ["../../mock/template/asm_main.asm"]',
     ])
 
     write_toml(kit / "sdk" / "toolchains" / "mock" / "models" / "default.toml", [

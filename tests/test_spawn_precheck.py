@@ -83,11 +83,32 @@ def make_kit(tmp_path: Path, *, with_run_phase: bool = False) -> Path:
         commands = [["dosbox", "-c", "copy /y {{output}} {{output}}.run"]]
 {run_extra}
         [tools]
-        asm = "tools/f_asm.bat"
-        dosbox = "tools/f_dosbox.bat"
+        asm_dir = "tools"
+
+        [tools.asm]
+        path = "{{asm_dir}}/f_asm.bat"
+        type = "windows"
+
+        [tools.dosbox]
+        path = "{{asm_dir}}/f_dosbox.bat"
+        type = "windows"
 
         [model_discovery]
         models_dir = "toolchains/fakec/models"
+
+        [build]
+        output = "out/app.exe"
+        log = "build/build.log"
+        timeout_seconds = 60
+
+        [build.sentinels]
+        ok = "build.ok"
+        err = "build.err"
+        exitcode = "exitcode.txt"
+
+        [build.phases]
+        assemble = [["asm", "{{#asm_sources}}", "-o", "{{obj_dir}}/{{item_stem}}.obj"]]
+        link = [["dosbox", "-c", "copy /y {{output}} {{output}}.run"]]
     """))
     start_obj = b"FAKEC-START"
     _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "models" / "medium.toml", textwrap.dedent(f"""\

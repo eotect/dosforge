@@ -60,3 +60,16 @@ start_hermes.bat
 
 # user-provided toolchains (symlinks)
 sdk/tools/watcom
+examples/*/out 
+examples/*/build 
+examples/*/*.OBJ 
+examples/*/*.exe
+examples/*/*.EXE 
+examples/*/*.obj 
+tmp/ 
+
+# Windows reserved device name (redirect artifact)
+nul
+
+# cmder daemon runtime files (shared FS workdir)
+examples/*/cmder/

@@ -6,10 +6,6 @@ id = "small"
 display_name = "Open Watcom Small (DOS)"
 config_version = "2.0.0"
 toolchain = "openwatcom"
-library_path = "lib286\\dos"
-library_path_host = "{watcom_dir}\\{library_path}"
-library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
-runtime_lib = "clibs.lib"
 
 [abi]
 pointer_width = 16
@@ -18,12 +14,14 @@ extern_call_instruction = "call near"
 stack_cleanup_unit = 2
 notes = "Watcom 默认寄存器传参约定（ax/dx/bx/cx），与 cdecl 不同；调 C 库时在 C 侧声明 cdecl auxiliary"
 
-[template]
-path = "toolchains/openwatcom/small/template/asm_main.asm"
-model_marker = "MODEL: SMALL"
+[defines]
+library_path = "lib286\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clibs.lib"
+
+[sources]
+c_sources = ["template/main.c","template/say.c"]
+asm_sources = ["small/template/asm_main.asm"]
 
 [assets]
-# USER-SUPPLIED — from your Open Watcom v2 distribution (watcom/lib286):
-start_obj   = "{dos_sdk_path}/tools/watcom/lib286/dos/cstart_t.obj"
-runtime_lib = "{dos_sdk_path}/tools/watcom/lib286/dos/clibs.lib"
-# add hashes after copying real files

@@ -7,10 +7,7 @@
     "id",
     "display_name",
     "config_version",
-    "toolchain",
     "abi",
-    "template",
-    "assets"
   ],
   "properties": {
     "id": {

@@ -71,6 +71,23 @@ class TestT10NewToolchainViaConfigOnly:
 
             [model_discovery]
             models_dir = "toolchains/fakec/models"
+
+            [build]
+            output = "out/app.exe"
+            log = "build/build.log"
+            timeout_seconds = 60
+
+            [build.sentinels]
+            ok = "build.ok"
+            err = "build.err"
+            exitcode = "exitcode.txt"
+
+            [build.phases]
+            assemble = [["asm", "{{#asm_sources}}", "{{obj_dir}}/{{item_stem}}.obj"]]
+            link = [["linker", "-c", "copy /b {{kit_root}}/sdk/fakec/medium/lib/start.obj {{output}}"]]
+
+            [sources]
+            asm_sources = ["fakec/medium/template/asm_main.asm"]
         """))
         # its model
         _write_crlf(kit / "sdk" / "toolchains" / "fakec" / "models" / "medium.toml", textwrap.dedent(f"""\

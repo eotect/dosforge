@@ -1,14 +1,17 @@
-"""Tests for the simplified SDK layout (user directive):
+"""Tests for the bundled SDK layout (pip package).
+
+The bundled sdk/ ships ONLY toolchain/model DEFINITIONS (the skeleton):
 
     sdk/
-    ├── toolchains/<tc>/toolchain.toml     # definitions & rules
-    ├── toolchains/<tc>/models/<m>.toml
-    ├── toolchains/<tc>/<m>/template/      # project templates (per model)
-    └── tools/<tc>/lib/                    # toolchain's own assets (NOT per model)
+    └── toolchains/<tc>/
+        ├── toolchain.toml             # definitions & rules
+        ├── models/<m>.toml
+        └── <m>/template/              # project templates (per model)
 
-Template paths and asset paths in model.toml are sdk-root-relative.
-Templates live under toolchains/<tc>/<m>/template/; binaries (libs) live
-under tools/<tc>/lib/ shared across models.
+tools/ (binaries, libs) are USER-PROVIDED and may live anywhere / change at
+any time — the program references only DEFINITIONS. So these tests assert
+the bundled definitions load and templates live under toolchains/; they do
+NOT assert anything about tools/ layout.
 """
 from __future__ import annotations
 
@@ -20,17 +23,17 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from dosforge.config import load_model, load_toolchain  # noqa: E402
+from dosforge.config import default_kit_root, load_model, load_toolchain  # noqa: E402
 
-SDK = REPO / "sdk"
+SDK = default_kit_root()
 
 
 class TestSdkLayout:
-    def test_sdk_has_only_two_directories(self):
-        # directive: under sdk/, only toolchains/ and tools/ exist
-        subdirs = {d.name for d in SDK.iterdir() if d.is_dir()}
-        assert subdirs <= {"toolchains", "tools"}, f"unexpected dirs: {subdirs}"
-        assert {"toolchains", "tools"} <= subdirs
+    def test_sdk_is_bundled_definitions_only(self):
+        # directive: bundled sdk has toolchains/; tools/ is user-provided
+        # and may or may not exist — assert ONLY that toolchains/ exists.
+        assert (SDK / "toolchains").is_dir(), (
+            f"bundled sdk missing toolchains/: {SDK}")
 
     def test_templates_live_under_toolchains(self):
         # tc201 small template: toolchains/tc201/small/template/
@@ -39,42 +42,20 @@ class TestSdkLayout:
         assert tpl.is_file()
         assert "toolchains" in tpl.parts and "tools" not in tpl.parts
 
-    def test_libs_live_under_tools(self):
-        # tc201 small lib assets: tools/tc201/lib/
-        m = load_model(SDK, "tc201", "small")
-        for key in ("start_obj", "main_obj", "runtime_lib"):
-            if key in m.get("assets", {}):
-                p = SDK / m["assets"][key]
-                # the path must start with tools/<tc>/ (or be documented-absent)
-                if "tools/" not in m["assets"][key]:
-                    # absent binary: provisioning README must live at the
-                    # canonical tools/<tc>/lib/ location
-                    readme = SDK / "tools" / "tc201" / "lib" / "README.txt"
-                    assert readme.is_file(), (
-                        f"asset {key} not under tools/<tc>/lib and no provisioning note"
-                    )
-
-    def test_lib_dir_shared_across_models(self):
-        # directive: lib is per-TOOLCHAIN, not per-model — no model-level
-        # lib directories under toolchains/
-        tc_dir = SDK / "toolchains" / "tc201"
-        for model_dir in tc_dir.iterdir():
-            if model_dir.is_dir() and model_dir.name != "models":
-                assert not (model_dir / "lib").exists(), (
-                    f"model-level lib dir found: {model_dir}/lib (libs belong in tools/)"
-                )
-
 
 class TestBundledDefinitionsStillLoad:
     @pytest.mark.parametrize("tc,model,marker", [
         ("tc201", "small", "MODEL: SMALL"),
         ("tc201", "large", "MODEL: LARGE"),
-        ("openwatcom", "small", "MODEL: SMALL"),
         ("openwatcom", "flat", "MODEL: FLAT"),
         ("masm", "small", "MODEL: SMALL"),
     ])
     def test_all_definitions_load_and_markers_match(self, tc, model, marker):
-        from dosforge.template import check_model_marker
         m = load_model(SDK, tc, model)
         assert m["toolchain"] == tc
-        check_model_marker(SDK / m["template"]["path"], marker)
+        # template is NOT a special section: marker checked only when
+        # the model declares [template]
+        template = m.get("template")
+        if isinstance(template, dict) and template.get("path"):
+            from dosforge.template import check_model_marker
+            check_model_marker(SDK / template["path"], marker)

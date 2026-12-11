@@ -18,7 +18,6 @@ from dosforge.config import load_model, load_toolchain, merge_configs, resolve_s
 from dosforge.errors import CrodevError
 from dosforge.pathpolicy import check_path_policy
 from dosforge.sentinel import SentinelSet, judge_sentinels
-from dosforge.template import check_model_marker
 
 # §7.3 placeholder sources
 def _nested(data: dict, table: str, sub: str) -> dict:
@@ -79,12 +78,20 @@ def _resolve_sdk_base(kit_root: Path) -> Path:
     return sdk
 
 
+def _is_under(path: Path, ancestor: Path) -> bool:
+    """True if `path` resolves inside `ancestor` (no tools/ layout assumption)."""
+    try:
+        path.resolve().relative_to(Path(ancestor).resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 def _resolve_tool_path(root: Path, sdk_dir: Path, tool_path: str) -> Path:
-    """Resolve one [tools] entry. sdk/README.md: tool paths are
-    sdk-root-relative ("tools/nasm/nasm.exe"); also accepts project-root
-    relative (legacy kits) and absolute paths. Returns the FIRST existing
-    candidate, else the sdk-root candidate so error messages point at the
-    canonical location."""
+    """Resolve one [tools] entry. Tool paths are sdk-root-relative by
+    convention; also accepts project-root relative (legacy kits) and
+    absolute paths. Returns the FIRST existing candidate, else the
+    sdk-root candidate so error messages point at the canonical location."""
     p = Path(tool_path)
     if p.is_absolute():
         return p
@@ -130,7 +137,7 @@ def _check_tools_available(root: Path, sdk_dir: Path, tools: dict) -> None:
             "BUILD", 5,
             "missing tool executable(s) declared in [toolchain.tools]:\n" + "\n".join(lines),
             file=str(first),
-            hint="copy the tool binary to the expected sdk/tools/ location "
+            hint="provide the tool binary at the configured path "
                  "(see sdk/README.md), or fix the path in the toolchain's "
                  "toolchain.toml [tools] table and run 'crodev upgrade-model-config'",
         )
@@ -147,7 +154,7 @@ def _cmder_ipc(op: str, arg: str, ipc_dir: Path, timeout: float) -> None:
     state_f = ipc_dir / "state.txt"
     deadline = time.monotonic() + timeout
 
-    if op == "execute":
+    if op == "execute" or op == "send":
         if not arg:
             raise CrodevError("BUILD", 6,
                               "cmder execute: empty command",
@@ -197,10 +204,19 @@ def _cmder_ipc(op: str, arg: str, ipc_dir: Path, timeout: float) -> None:
         # between two polls — if output already carries a fresh
         # exitcode marker, the command COMPLETED during the gap; accept
         # it instead of failing.
+        while input_f.exists():
+            dirty = (input_f.read_text())
+            if dirty == "":
+                break                
+            time.sleep(0.1)
         saw_busy = False
         while time.monotonic() < deadline:
-            if read_state() == "busy":
+            state = read_state()
+            if state == "busy":
                 saw_busy = True
+                break
+            if state == "idle":
+                saw_busy = False
                 break
             out_now = (output_f.read_text(encoding="utf-8",
                                            errors="replace")
@@ -255,58 +271,6 @@ def _cmder_ipc(op: str, arg: str, ipc_dir: Path, timeout: float) -> None:
                 file=str(ipc_dir.parent / "build" / "cmder.log"),
                 hint="see the daemon output in cmder.log above")
         return  # execute completed
-
-    if op == "send":
-        # send (user directive): like execute but the daemon runs the
-        # commands WITHOUT output redirection — output goes to the DOS
-        # console (interactive: echo/pause etc.), not to output.txt.
-        # Marker: each queued line is prefixed with "." which the daemon
-        # strips and runs via bare system().
-        if not arg:
-            raise CrodevError("BUILD", 6,
-                              "cmder send: empty command",
-                              hint="the phase's third argv element is the DOS command to run")
-        def read_state() -> str:
-            return state_f.read_text(encoding="utf-8",
-                                      errors="replace").strip() \
-                if state_f.exists() else ""
-
-        def append_log(text: str) -> None:
-            log = ipc_dir.parent / "build" / "cmder.log"
-            try:
-                log.parent.mkdir(parents=True, exist_ok=True)
-                with log.open("a", encoding="utf-8", errors="replace") as f:
-                    f.write(text)
-            except OSError:
-                pass
-
-        output_f.write_text("", encoding="utf-8")
-        input_f.write_text(arg.replace("\n", "\r\n") + "\r\n",
-                           encoding="utf-8")
-        while time.monotonic() < deadline:
-            if read_state() == "busy":
-                break
-            time.sleep(0.1)
-        else:
-            raise CrodevError(
-                "BUILD", 7,
-                f"cmder send timed out after {timeout}s waiting for the "
-                f"daemon to accept the command (state never left idle): {arg!r}",
-                file=str(state_f),
-                hint="check the daemon is running (dos_start phase) or raise [build].timeout_seconds")
-        while time.monotonic() < deadline:
-            if read_state() == "idle":
-                break
-            time.sleep(0.2)
-        else:
-            raise CrodevError(
-                "BUILD", 7,
-                f"cmder send timed out after {timeout}s while the daemon "
-                f"was still busy: {arg!r}",
-                file=str(state_f),
-                hint="raise [build].timeout_seconds or check the DOS command for hangs")
-        append_log(f"--- [send] {arg}\n")
-        return  # send completed (no output.txt to verify)
 
     if op == "status":
         state = state_f.read_text(encoding="utf-8", errors="replace").strip() \
@@ -963,60 +927,44 @@ def resolve_config(root, kit_root=None):
     model = load_model(kit_root, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
     sdk_dir = resolve_sdk_dir(kit_root)
 
-    path_tbl = cfg_data.get("path", {})
-    project_tbl = cfg_data.get("project", {})
-    program_defs = {"sdk_dir": str(sdk_dir),
-                    "sdk_path": str(sdk_dir),
-                    "kit_root": kit_root_text,
-                    "work_dir": str(root), "work_path": str(root),
-                    "sdk_drive": path_tbl.get("dos_sdk_drive", "d"),
-                    "work_drive": path_tbl.get("dos_work_drive", "c")}
-    for _pk, _pv in project_tbl.items():
-        if isinstance(_pv, str):
-            program_defs[f"project_{_pk}"] = _pv
-    for k, v in path_tbl.items():
-        if isinstance(v, str):
-            program_defs[k] = v
-    project_tools = cfg_data.get("toolchain", {}).get("tools", {})
-    # [tools] table (user directive: it IS a definition space) — scalars
-    # AND tables join the evaluation chain
-    tools_tbl_all = cfg_data.get("tools", {})
-    tools_scalars = {k: v for k, v in tools_tbl_all.items() if isinstance(v, str)}
-    tools_scalars.update({k: v for k, v in project_tools.items()
-                          if isinstance(v, str)})
-    tool_tables = {k: v for k, v in tools_tbl_all.items()
-                   if isinstance(v, dict)}
-    tools_strs = dict(tools_scalars)
-    for name, tbl in tool_tables.items():
-        p = tbl.get("path")
-        if isinstance(p, str) and p:
-            tools_strs.setdefault(name, p)
-    implicit_defs = {name: tbl["path"] for name, tbl in tool_tables.items()
-                     if isinstance(tbl.get("path"), str)}
-    model_strs = {k: v for k, v in cfg_data.get("model", {}).items()
-                  if isinstance(v, str)}
-    build_strs = {k: v for k, v in cfg_data.get("build", {}).items()
-                  if isinstance(v, str)}
-    build_defines = cfg_data.get("build", {}).get("defines", {})
+    # 程序注入：只有 crodev.toml 里写不出的物理路径（kit/sdk/项目根）。
+    # 盘符、路径策略等都是用户定义，按文件顺序走，不在此注入。
+    program_defs = {
+        "sdk_dir": str(sdk_dir),
+        "sdk_path": str(sdk_dir),
+        "kit_root": kit_root_text,
+        "work_dir": str(root),
+        "work_path": str(root),
+    }
     random_cache: dict[str, str] = {}
-    # evaluation order = the DEPENDENCY order of the config (preprocess
-    # contract: one pass, everything final — later values may only
-    # reference earlier ones):
-    #   1. program-detected + [path]/[tools]/[model]/[build] scalars
-    #      ({entry}/{obj_dir}/{output} land here)
-    #   2. [sources] lists ({entry} refs — the user's file manifest)
-    #   3. [build.defines] (may compose: bas_objects = $BUILD(
-    #      {bas_sources},...), link_files = "{bas_objects},{output}...")
-    define_map = expand_defines({**program_defs,
-                                 **tools_scalars,
-                                 **implicit_defs,
-                                 **model_strs,
-                                 **build_strs,
-                                 **cfg_data.get("sources", {}),
-                                 **(build_defines if isinstance(build_defines, dict) else {}),
-                                 **tools_strs,
-                                 **cfg_data.get("define", {})},
-                                random_cache=random_cache)
+    # 定义命名空间，按 crodev.toml 物理出现顺序遍历（user directive）。
+    #   正常段（project/toolchain/model）：标量保留段名前缀
+    #     （project_name / toolchain_id / model_display_name …）。
+    #   其余段特殊处理（去段名）：标量/列表直接进命名空间；
+    #     [<sec>.defines] 子表去段名；[tools.X] 隐式定义 X = X.path。
+    # 后出现的同名覆盖先出现的；定义只能引用文件中更早的名字。
+    names = dict(program_defs)
+    for section, table in cfg_data.items():
+        if not isinstance(table, dict):
+            continue  # 顶层标量（schema_version/kit_root）——kit_root 已在 program_defs
+        for key, val in table.items():
+            if isinstance(val, dict) and key == "defines":
+                # [<section>.defines]：去段名（所有段统一）
+                for dk, dv in val.items():
+                    if isinstance(dv, (str, list)):
+                        names[dk] = dv
+                continue
+            if section in ("project", "toolchain", "model"):
+                # 正常段：保留段名前缀
+                if isinstance(val, (str, int, float)):
+                    names[f"{section}_{key}"] = val
+            elif isinstance(val, (str, list)):
+                # 特殊段：去段名
+                names[key] = val
+            elif (section == "tools" and isinstance(val.get("path"), str)):
+                # [tools.X]：隐式定义 X = X.path（去段名）
+                names[key] = val["path"]
+    define_map = expand_defines(names, random_cache=random_cache)
     eval_map = {**define_map,
                 **_build_mapping(cfg_data, model, define_map=define_map)}
     from dosforge.phase import evaluate as _eval
@@ -1174,78 +1122,20 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             file="crodev.toml",
             hint="define at least one phase, e.g. [build.phases]\\n"
                  "build = [[\"<tool>\", \"<args>\"]]")
-    # Definition tables ([build] strings + [toolchain.tools] + [define])
-    # are ONE namespace usable as {name} placeholders anywhere in phase
-    # argv — exe tokens included ("{dosbox}"). Expand up-front so tool-
-    # alias detection, path resolution and rendering all see concrete
-    # values. Precedence: define > tools > build (a define may rebind a
-    # build field's alias but contract keys keep their [build] value in
-    # the render mapping below).
-    # new layout: [tools] at top level; legacy fallback [toolchain.tools]
-    project_tools = dict(cfg_data.get("tools", {})) or _nested(cfg_data, "toolchain", "tools")
-    build_strs = {k: v for k, v in cfg_data.get("build", {}).items()
-                  if isinstance(v, str)}
-    tools_strs = {k: v for k, v in (project_tools or {}).items()
-                  if isinstance(v, str)}
-    # definition namespace, in file order (later tables override earlier
-    # ones — user directive):
-    #   1. program-detected values ([path]: mount sources & DOS drives)
-    #   2. [tools] scalars (dosbox_dir/nasm_dir/tcc_dir — also definitions)
-    #   3. [tools.X].path — each tool instance IMPLICITLY registers a
-    #      definition X = its expanded path (user directive: "隐式定义了
-    #      nasm = nasm.path"); barename X in a phase resolves to it
-    #   4. [model] scalars
-    #   5. [build] scalars
-    #   6. [build.defines] (legacy [toolchain.tools]/[define] honoured
-    #      with the LOWEST priority for compatibility)
-    # A definition may only reference names from EARLIER in this order;
-    # no mutual references (cycles are a config error).
-    path_tbl = cfg_data.get("path", {})
-    project_tbl = cfg_data.get("project", {})
-    program_defs = {
-        "sdk_dir": str(sdk_dir),
-        "sdk_path": str(sdk_dir),
-        # user directive: {kit_root} keeps the USER-WRITTEN form (no
-        # Path() str side effect)
-        "kit_root": str(cfg_data.get("kit_root") or kit_root),
-        "work_dir": str(root),
-        "work_path": str(root),
-        "sdk_drive": str(path_tbl.get("dos_sdk_drive", "d")),
-        "work_drive": str(path_tbl.get("dos_work_drive", "c")),
-    }
-    for _pk, _pv in project_tbl.items():
-        if isinstance(_pv, str):
-            program_defs[f"project_{_pk}"] = _pv
-    # [path] scalars join the namespace too (e.g. dos_sdk_path = "d:/"
-    # is a USER definition living under [path])
-    for k, v in path_tbl.items():
-        if isinstance(v, str):
-            program_defs[k] = v
-    tools_scalars = {k: v for k, v in cfg_data.get("tools", {}).items()
-                     if isinstance(v, str)}
-    tool_types: dict[str, str] = {}   # name -> "windows" | "dos"
+    # tool types / tables for phase classification + availability precheck
+    # (live). The definition namespace itself comes from resolve_config
+    # (below), which walks crodev.toml in file order — do NOT re-build it
+    # here.
     tool_tables = {k: v for k, v in cfg_data.get("tools", {}).items()
                    if isinstance(v, dict)}
-    implicit_defs: dict[str, str] = {}
+    tool_types: dict[str, str] = {}
     for name, tbl in tool_tables.items():
-        p = tbl.get("path")
-        if isinstance(p, str) and p:
-            implicit_defs[name] = p
         if isinstance(tbl.get("type"), str):
             tool_types[name] = tbl["type"]
-    model_strs = {k: v for k, v in cfg_data.get("model", {}).items()
-                  if isinstance(v, str)}
-    build_defines = cfg_data.get("build", {}).get("defines", {})
-    # {xxx} random-file-name cache: one entry per template string per
-    # build — write_file and later phases referencing the same template
-    # must agree on a single generated name (load-time evaluation now
-    # generates them, so the cache is shared with phase evaluation)
-    random_cache: dict[str, str] = {}
     # PREPROCESS (the ONLY expansion step — user directive): reuse
     # resolve_config's load-time evaluation; the executor below never
     # evaluates anything, it only assembles final text
     _, define_map, resolved_phases = resolve_config(root, kit_root)
-    random_cache = {}  # {xxx} finalized inside resolve_config
     # every placeholder in every phase command must resolve from the
     # definition namespace BEFORE anything runs (runnability check,
     # user directive: parse crodev.toml, decide whether it carries
@@ -1313,12 +1203,6 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 expanded_tools[name] = dos_p
         else:
             expanded_tools[name] = define_map.get(name, p)
-    for name, tp in tools_strs.items():  # legacy [toolchain.tools] strings
-        # [tools] scalars that are DIRECTORY definitions (tcc_dir =
-        # d://tools/<toolchain>) are placeholders, not executables:
-        # only entries with an executable extension belong in the precheck
-        if Path(tp).suffix:
-            expanded_tools.setdefault(name, define_map.get(name, tp))
     _check_tools_available(root, sdk_dir, expanded_tools)
 
     # DOS-side view of definitions: sdk-relative tool paths become
@@ -1361,12 +1245,8 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # text into scripts. No frozen phases -> empty expansion.
     phase_argv_expanded = resolved_phases
 
-    tools = dict(project_tools) if project_tools else dict(toolchain.get("tools", {}))
+    tools = dict(cfg_data.get("tools", {}))
     merge_configs(toolchain, model)  # kit-side sanity only (CFG-007 w/o frozen)
-
-    # step 4: template marker check (§9.2, §11); template.path is sdk-root-relative
-    template_rel = model["template"]["path"]
-    check_model_marker(sdk_dir / template_rel, model["template"]["model_marker"])
 
     # step 5: path policy (§4.2 [path], §11)
     path_cfg = cfg_data.get("path", {})
@@ -1504,7 +1384,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             # tables): fall back to the dosbox-tool heuristic
             is_dos = _phase_is_dos(expanded_cmd_list, tools)
         # DOS relay pattern (cmder daemon): a host tool that SHIPS with the
-        # toolchain (exe under sdk/tools/<tc>/) and forwards its argument
+        # kit (resolved inside the sdk tree) and forwards its argument
         # string into the DOS machine — its argument PATHS need DOS-side
         # forms, so relay phases render through the DOS mapping too
         relay = False
@@ -1514,8 +1394,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             relay = True
         elif first_exe and not is_dos:
             rp = _resolve_tool_path(root, sdk_dir, first_exe)
-            relay = (rp.is_file()
-                     and rp.parent == sdk_dir / "tools" / tc_id)
+            relay = bool(sdk_dir) and rp.is_file() and _is_under(rp, sdk_dir)
         # real DOSBox renders placeholder VALUES as DOS drive paths
         # (C: = project root, D: = sdk root); host fakes keep host paths.
         # Compute the render mapping BEFORE the {#repeat} fanout so

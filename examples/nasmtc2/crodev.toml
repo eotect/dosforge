@@ -5,11 +5,15 @@ name = "nasmtc2"
 description = "multi-source demo: 3 asm + 2 C files, one exe"
 tool_version = "0.1.0"
 
+[model]
+id = "small"
+config_version = "1.0.0"
+
 [path]
 # DOS 环境布局：盘符与挂载方式（程序检测 sdk 路径后注入以下定义）
-#   {sdk_drive}  = dos_sdk_drive 的值（DOS 里 sdk 根的盘符）
+#   {dos_sdk_drive}  = dos_sdk_drive 的值（DOS 里 sdk 根的盘符）
 #   {sdk_dir}    = sdk 根的 host 绝对路径（mount 的源）
-#   {work_drive} = dos_work_drive 的值（DOS 里项目根的盘符）
+#   {dos_work_drive} = dos_work_drive 的值（DOS 里项目根的盘符）
 #   {work_dir}   = 项目根的 host 绝对路径（mount 的源）
 #   {sdk_path}   = sdk 根的 host 绝对路径（同 {sdk_dir}，host 视角别名）
 dos_sdk_drive = "d"
@@ -46,9 +50,9 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
-        "-c", "mount {work_drive} {work_dir}",
-        "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_dir}",
+        "-c", "mount {dos_work_drive} {work_dir}",
+        "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
 path = "{tcc_dir}/tcc.exe"
@@ -58,9 +62,8 @@ type = "dos"
 path = "{tcc_dir}/tlink.exe"
 type = "dos"
 
-[model]
-id = "small"
-config_version = "1.0.0"
+
+[defines]
 c_flags = "-ms"
 start_obj = "{tcc_dir}/lib/c0s.obj"
 runtime_lib = "{tcc_dir}/lib/cs.lib"

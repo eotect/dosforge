@@ -58,11 +58,6 @@ env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}/H", "LIB={watcom_dir}/lib/28
 id = "small"
 config_version = "2.0.0"
 display_name = "Open Watcom Small (DOS)"
-library_path = "lib286\\dos"
-library_path_host = "{watcom_dir}\\{library_path}"
-library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
-runtime_lib = "clibs.lib"
-start_obj = "{dos_sdk_path}/tools/watcom/lib286/dos/cstart_t.obj"
 
 # [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
 #   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
@@ -74,6 +69,13 @@ entry = "main.c"
 c_sources = ["{entry}", "say.c"]
 asm_sources = ["asm_main.asm"]
 extra_libs = ["graph.lib"]
+
+[defines]
+library_path = "lib286\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clibs.lib"
+start_obj = "{dos_sdk_path}/tools/watcom/lib286/dos/cstart_t.obj"
 
 [build]
 obj_dir = "build"

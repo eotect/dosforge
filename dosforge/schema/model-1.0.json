@@ -5,12 +5,7 @@
   "type": "object",
   "required": [
     "id",
-    "display_name",
-    "config_version",
-    "toolchain",
-    "abi",
-    "template",
-    "assets"
+    "config_version"
   ],
   "properties": {
     "id": {

@@ -11,17 +11,35 @@
 #            列表变换：join + 前缀 + 正则替换（尾参可省）
 #   $DOSPATH(text)  斜杠转 DOS 形态
 #
-# 下面的 [phases] 是 init 播种新项目 crodev.toml 的种子（init 后
+# [build.phases] 是 init 播种新项目 crodev.toml 的种子（init 后
 # 用户全权，可自由改写）。多源扩展示范（nasmtc2 场景）：
 #   [sources]
-#   asm_sources = ["{entry}", "liba.asm", "libb.asm"]
-#   c_sources   = ["{main}", "f1.c", "f2.c"]
+#   asm_sources = ["asm_main.asm", "liba.asm", "libb.asm"]
+#   c_sources   = ["main.c", "f1.c", "f2.c"]
 #   asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
 #   link_files  = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
 id = "tc201"
 display_name = "Turbo C 2.01"
 config_version = "2.0.0"
+
+[path]
+# DOS 环境布局（nasmtc 形态）：dos_sdk_path 是 {tcc_dir}/{start_obj} 的基础
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[path.default]
+require_ascii = false
+require_short = false
+forbid_spaces = false
+root = "{sdk_path}"
+
+[path.dos]
+require_ascii = true
+require_short = false
+forbid_spaces = true
+root = "{dos_sdk_drive}:\\"
 
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
@@ -51,41 +69,41 @@ type = "dos"
 path = "{tcc_dir}/tlink.exe"
 type = "dos"
 
-[phases]
-order = ["assemble", "compile", "link"]
+[model_discovery]
+models_dir = "toolchains/tc201/models"
 
-# assemble：host 跑 nasm；{#asm_sources} 每源一条命令（装载期展开）
-[phases.assemble]
-commands = [
-  ["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"],
-]
+[build]
+obj_dir = "build"
+output = "out/app.exe"
+log = "build/build.log"
+timeout_seconds = 60
 
-# compile：DOS 跑 tcc；{c_cmd} 定义引用（cmd = "{tcc} {c_flags} -c -n{obj_dir}"）
-[phases.compile]
-commands = [
-  ["dosbox", "-c", "{c_cmd} {#c_sources}"],
-]
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
 
-# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ tlink @rsp
-[phases.link]
-commands = [
+[defines]
+# 命令模板与列表变换（c_flags 默认值 = small；model 的 [defines]
+# 同名覆盖值——合并后位置不变，仍先于 c_cmd 求值）
+asm_cmd = "{nasm} -f obj"
+c_flags = "-ms"
+c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
+# lib 跨 model 共享（tools/tc201/lib）——从 model [assets] 迁来
+start_obj = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
+runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
+link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
+
+[build.phases]
+assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+compile = [["dosbox", "-c", "{c_cmd} {#c_sources}"]]
+link = [
   ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"],
   ["dosbox", "-c", "{tlink} @{obj_dir}/link{xxx}.rsp"],
 ]
 
-[defines]
-asm_cmd = "{nasm} -f obj"
-c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
-asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
-c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
-link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
-
-# init 播种的骨架文件名（缺省形态；sources 键名与 [phases] 引用一致）
-[skeleton]
-entry = "asm_main.asm"
-stub = "main.c"
-stub_src = "template/main.c"
-sources = ["asm_sources", "c_sources", "extra_libs"]
-
-[model_discovery]
-models_dir = "toolchains/tc201/models"
+[sources]
+c_sources = ["template/main.c"]
+extra_libs = []

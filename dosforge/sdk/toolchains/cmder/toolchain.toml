@@ -10,56 +10,59 @@
 
 id = "cmder"
 display_name = "cmder DOS command executor daemon"
-config_version = "2.0.0"
+config_version = "1.0.0"
+
+[path]
+tools_dir = "{kit_root}/tools"
+dos_work_drive = "c"
+dos_sdk_drive = "d"
+dos_work_dir = "{dos_work_drive}:"
+dos_tools_dir = "{dos_sdk_drive}:\\tools"
 
 [tools]
+tools_dir = "{kit_root}/tools"
 dosbox_dir = "tools/dosbox-x"
-cmder_dir = "{dos_sdk_path}/tools/cmder"
+cmder_dir = "{dos_tools_dir}/cmder"
 
 [tools.dosbox]
-path = "{dosbox_dir}/dosbox-x.exe"
-type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
-        "-c", "mount {work_drive} {work_dir}",
-        "-c", "{work_drive}:"]
+path = "{tools_dir}/dosbox-x/dosbox-x.exe"
+type = "gui"
+args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {kit_root}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
 
 [tools.cmder]
-path = "{cmder_dir}/cmder.exe"
+path = "{dos_tools_dir}/cmder/cmder.exe"
+args = "-q"
 type = "dos"
 
 [tools.cmder_ctrl]
-# 内建控制：builder 直接驱动 cmder 的文件 IPC（input/output/state）
 type = "internal"
 
 [tools.write_file]
-# 内建写文件：随机文件名（{xxx} = 随机字符），行数组写入
 type = "internal"
 
-[defines]
-# {cmd} 的默认值：用户在项目 crodev.toml 的 dos_execute 里写具体的
-# cmder_ctrl execute 命令（多条），或改写 cmd 定义
-cmd = "echo cmder daemon ready"
+[sources]
 
-[phases]
-order = ["dos_start", "dos_execute", "dos_exit"]
+[build]
+output = "build/build.log"
+log = "build/build.log"
+timeout_seconds = 60
 
-# dos_start：启动 daemon（detached — builder 不等待，box 由 daemon
-# 的 exit 命令收尾）
-[phases.dos_start]
-commands = [
-  ["dosbox", "-c", "{cmder}", "-c", "exit"],
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.phases]
+dos_prepare = [
+  ["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "{cmder}", "-c", "exit"]
 ]
-
-# dos_execute：经 IPC 执行命令（每参数一条命令；参数内 \n 再拆行）
-[phases.dos_execute]
-commands = [
-  ["cmder_ctrl", "execute", "{cmd}"],
+dos_execute = [
+  ["cmder_ctrl", "execute", "dir c:\\"],
+  ["cmder_ctrl", "execute", "ver"],
+  ["cmder_ctrl", "send", "pause"]
 ]
-
-# dos_exit：通知 daemon 退出（box 随之关闭）
-[phases.dos_exit]
-commands = [
-  ["cmder_ctrl", "exit"],
+dos_exit = [
+  ["cmder_ctrl", "exit"]
 ]
 
 [model_discovery]

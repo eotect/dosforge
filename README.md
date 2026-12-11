@@ -5,6 +5,18 @@
 [![License](https://img.shields.io/pypi/l/dosforge.svg)](https://github.com/eotect/dosforge/blob/main/LICENSE)
 [![CI](https://github.com/eotect/dosforge/actions/workflows/ci.yml/badge.svg)](https://github.com/eotect/dosforge/actions)
 
+> ⚠️ **Project Status: Active Development / Early Alpha**
+>
+> This project is under **active development** and is **not yet feature-complete**.
+> APIs, configuration formats, and CLI interfaces may change without notice.
+> **Use at your own risk.** No warranty is provided — see [LICENSE](LICENSE).
+>
+> **免责声明 / Disclaimer**
+>
+> 本项目处于**积极开发 / 早期 Alpha 阶段**，功能尚未完备。
+> API、配置格式、CLI 接口可能随时变更，不保证向后兼容。
+> **使用风险自负**，不提供任何形式的担保 —— 详见 [LICENSE](LICENSE)。
+
 **在现代平台上编译、链接、运行 DOS 程序。**  
 **Cross-compile, link, and run 16/32-bit DOS executables from Windows/Linux/macOS.**
 

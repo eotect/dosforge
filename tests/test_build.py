@@ -54,13 +54,15 @@ class TestBuildSuccess:
 
 
 class TestBuildValidationFailures:
-    def test_t03_marker_tamper_fails(self, mock_project, mock_kit):
-        # T-03: modify the kit template's model_marker -> build fails CFG-009
+    def test_t03_template_tamper_does_not_block_build(self, mock_project, mock_kit):
+        # T-03 (revised): template is NOT a special section — builder does
+        # not read template.path/marker at all; tampering the kit template
+        # does NOT fail the build (identity lives in the model config and
+        # the copied project sources, not a build-time gate)
         tpl = mock_kit / "sdk" / "mock" / "template" / "asm_main.asm"
         tpl.write_text("; MODEL: TAMPERED\r\nbits 16\r\n", encoding="utf-8", newline="")
-        with pytest.raises(CrodevError) as ei:
-            run_build(mock_project)
-        assert ei.value.code == "CRODEV-CFG-009"
+        result = run_build(mock_project)
+        assert result["ok"] is True
 
     def test_t04_missing_asset_fails(self, mock_project, mock_kit):
         # T-04: delete c0l.obj-equivalent -> ASSET-001

@@ -37,7 +37,7 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
 path = "{tcc_dir}/tcc.exe"
@@ -51,8 +51,6 @@ type = "dos"
 id = "small"
 config_version = "2.0.0"
 display_name = "Turbo C Small"
-start_obj = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
-runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
 
 # [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
 #   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
@@ -63,6 +61,10 @@ runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
 asm_sources = ["{entry}"]
 c_sources = ["{main}"]
 extra_libs = []
+
+[defines]
+start_obj = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
+runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
 
 [build]
 entry = "asm_main.asm"

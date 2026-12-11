@@ -2,40 +2,57 @@ schema_version = "2.0"
 kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
-name = "cmder_demo"
-description = "Demo project using cmder toolchain for DOS commands"
+name = "test_cmder"
+description = ""
 tool_version = "0.1.0"
+
+[path]
+tools_dir = "{kit_root}/tools"
+dos_work_drive = "c"
+dos_sdk_drive = "d"
+dos_work_dir = "{dos_work_drive}:"
+dos_tools_dir = "{dos_sdk_drive}:\\tools"
 
 [toolchain]
 id = "cmder"
 model = "daemon"
 config_version = "1.0.0"
-config_hash = "sha256:3cf1daf3934762ba42bdaa4ef5caed5a8f0c92c8036d9994e311a24360437b05"
 
-[toolchain.tools]
-cmder_ctrl = "tools/cmder/cmder_ctrl.bat"
-dosbox = "tools/dosbox-x/dosbox-x.exe"
-dosbox_args = ""
+[tools]
+tools_dir = "{kit_root}/tools"
+dosbox_dir = "tools/dosbox-x"
+cmder_dir = "{dos_tools_dir}/cmder"
+
+[tools.dosbox]
+path = "{tools_dir}/dosbox-x/dosbox-x.exe"
+type = "gui"
+args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {kit_root}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
+
+[tools.cmder]
+path = "{dos_tools_dir}/cmder/cmder.exe"
+args = "-q"
+type = "dos"
+
+[tools.cmder_ctrl]
+type = "internal"
+
+[tools.write_file]
+type = "internal"
 
 [model]
 id = "daemon"
 config_version = "1.0.0"
-config_hash = "sha256:4e1d0a1c034500fac0f80929bde6bd68cb31bcb3b450d5f7401d6aea60999b09"
+display_name = "cmder daemon mode"
 
-[model.phases]
-dos_prepare = [["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "start cmder\\cmder.exe -q"]]
-dos_execute = [["cmder_ctrl", "execute", "dir c:\\"], ["cmder_ctrl", "execute", "ver"], ["cmder_ctrl", "execute", "date"]]
-dos_exit = [["cmder_ctrl", "exit"]]
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
+#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
 
-[model.assets]
-start_obj = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.obj"
-main_obj = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.obj"
-runtime_lib = "F:/files/workspace/projects/crodev/sdk/tools/cmder/dummy.lib"
+[sources]
 
 [build]
-entry = "src/dummy.asm"
-obj = "build/dummy.obj"
-output = "out/dummy.exe"
+output = "build/build.log"
 log = "build/build.log"
 timeout_seconds = 60
 
@@ -43,3 +60,17 @@ timeout_seconds = 60
 ok = "build.ok"
 err = "build.err"
 exitcode = "exitcode.txt"
+
+[build.phases]
+dos_prepare = [
+  ["dosbox", "-c", "if not exist cmder mkdir cmder", "-c", "{cmder}","-c","exit"]
+]
+dos_execute = [
+  ["cmder_ctrl", "execute", "dir c:\\"],
+  ["cmder_ctrl", "execute", "ver"],
+  ["cmder_ctrl", "send", "pause"]
+]
+dos_exit = [
+  ["cmder_ctrl", "exit"]
+]
+ 

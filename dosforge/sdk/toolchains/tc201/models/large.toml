@@ -19,11 +19,11 @@ path = "toolchains/tc201/large/template/asm_main.asm"
 model_marker = "MODEL: LARGE"
 
 [assets]
-# USER-SUPPLIED (contract §1.2) — copy from your Turbo C distribution:
-start_obj   = "{dos_sdk_path}/tools/tc201/lib/c0l.obj"
-runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cl.lib"
-# add hashes after copying real files (see tc201/models/small.toml)
 
-[phase_overrides]
-# model 级特化：c_flags 是 model 唯一的差异维度（-ml）
+[defines]
+# model 唯一差异维度：大内存模型旗标（覆盖 toolchain 无此键）
 c_flags = "-ml"
+
+[sources]
+# 本模型的 asm 入口模板（model 覆盖 toolchain，纯 merge 语义）
+asm_sources = ["large/template/asm_main.asm"]
