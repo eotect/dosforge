@@ -1,5 +1,4 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
 name = "qbhello"
@@ -32,7 +31,9 @@ qbx_dir = "{dos_sdk_path}/tools/qbx71"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
+args = ["-c", "mount {sdk_drive} {sdk_tools}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
 
 [tools.devel]
 path = "$DOSPATH(set PATH={qbx_dir};%PATH%)"
@@ -81,16 +82,16 @@ exitcode = "exitcode.txt"
 strings_flag = ""
 bc_cmd = "{bc} /O {strings_flag} /FPi"
 link_cmd = "{link}"
-bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\.bas$/,.obj)"
+bas_objects = "$BUILD({bas_sources},+,{obj_dir},/\\\\.bas$/,.obj)"
 link_rsp = "{obj_dir}/link.rsp"
-link_files = "{bas_objects}\n{output}\n\n{standalone_lib}\n;"
+link_files = "{bas_objects}\\n{output}\\n\\n{standalone_lib}\\n;"
 
 [build.hooks]
 pre_build = ""
 post_build = ""
 
 [build.phases]
-compile = [["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\{item_stem}.obj;"]]
+compile = [["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\\\{item_stem}.obj;"]]
 link = [["write_file", "--dos", "--ansi", "{link_rsp}", "$DOSPATH({link_files})"], ["dosbox", "-c", "{link_cmd} @{link_rsp}"]]
 run = [["dosbox", "-c", "{output}"]]
 

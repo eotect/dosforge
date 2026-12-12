@@ -1,5 +1,4 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
 name = "owhello"
@@ -7,11 +6,10 @@ description = ""
 tool_version = "0.1.0"
 
 [path]
-dos_sdk_drive = "d"
-dos_sdk_path = "{dos_sdk_drive}:\\"
+dos_tools_drive = "d"
+dos_tools_path = "{dos_tools_drive}:"
 dos_work_drive = "c"
-watcom_dir = "{kit_root}/tools/watcom"
-watcom_bin_dir = "{kit_root}/tools/watcom/binnt64"
+
 
 [path.default]
 require_ascii = true
@@ -28,31 +26,36 @@ id = "openwatcom"
 config_version = "2.0.0"
 
 [tools]
-watcom_dir_host = "{watcom_bin_dir}"
-watcom_dir_dos = "{dos_sdk_path}/tools/watcom/binw"
-dosbox_dir = "tools/dosbox-x"
+watcom_dir = "{dos_tools_path}\\watcom"
+watcom_bin_dir = "{watcom_dir}\\binw"
+dosbox_dir = "{sdk_tools}/dosbox-x"
 
 [tools.wasm]
-path = "{watcom_dir_host}/wasm.exe"
-type = "console"
+path = "{watcom_bin_dir}\\wasm.exe"
+type = "dos"
 args = "-d2 -hc -bt=dos -ms"
-env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}/H", "LIB={watcom_dir}/lib/286/dos/"]
+env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}\\H", "LIB={watcom_dir}\\lib\\286\\dos"]
 
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {sdk_drive} {sdk_dir}", "-c", "mount {work_drive} {work_dir}", "-c", "{work_drive}:"]
+args = [
+  "-c", "mount {dos_tools_drive} {sdk_tools}",
+  "-c", "mount {dos_work_drive} {project_dir}",
+  "-c", "{dos_work_drive}:",
+  "-c", "cd \\"
+]
 
 [tools.wcc]
-path = "{watcom_dir_host}/wcc.exe"
-type = "console"
+path = "{watcom_bin_dir}\\wcc.exe"
+type = "dos"
 args = "-d2 -hc -bt=dos -ms"
-env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}/H", "LIB={watcom_dir}/lib/286/dos"]
+env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}\\H", "LIB={watcom_dir}\\lib\\286\\dos"]
 
 [tools.wlink]
-path = "{watcom_dir_host}/wlink.exe"
-type = "console"
-env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}/H", "LIB={watcom_dir}/lib/286/dos"]
+path = "{watcom_bin_dir}\\wlink.exe"
+type = "dos"
+env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}\\H", "LIB={watcom_dir}\\lib\\286\\dos"]
 
 [model]
 id = "small"
@@ -73,9 +76,8 @@ extra_libs = ["graph.lib"]
 [defines]
 library_path = "lib286\\dos"
 library_path_host = "{watcom_dir}\\{library_path}"
-library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+library_path_dos = "{watcom_dir}\\{library_path}"
 runtime_lib = "clibs.lib"
-start_obj = "{dos_sdk_path}/tools/watcom/lib286/dos/cstart_t.obj"
 
 [build]
 obj_dir = "build"
@@ -90,16 +92,16 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-objects1 = "$BUILD({c_sources},\\,,{obj_dir},/\\.c$/,.obj)"
-objects2 = "$BUILD({asm_sources},\\,,{obj_dir},/\\.asm$/,.obj)"
+objects1 = "$BUILD({c_sources},\\,,{obj_dir},/\.c$/,.obj)"
+objects2 = "$BUILD({asm_sources},\\,,{obj_dir},/\.asm$/,.obj)"
 link_directives = "LIBPATH {library_path_host}\nFORMAT DOS\nFILE {objects1}\nFILE {objects2}\nLIBRARY {runtime_lib},{,extra_libs}\nNAME {output}"
-link_file = "{obj_dir}/link.lnk"
+link_file = "{obj_dir}\\link.lnk"
 
 [build.hooks]
 pre_build = ""
 post_build = ""
 
 [build.phases]
-assemble = [["wasm", "{#asm_sources}", "-fo={obj_dir}/{item_stem}.obj"]]
-compile = [["wcc", "{#c_sources} -fo={obj_dir}/{item_stem}.obj"]]
+assemble = [["wasm", "{#asm_sources}", "-fo={obj_dir}\\{item_stem}.obj"]]
+compile = [["wcc", "{#c_sources} -fo={obj_dir}\\{item_stem}.obj"]]
 link = [["write_file", "--dos", "--ansi", "{link_file}", "{link_directives}"], ["wlink", "@{link_file}"], ["ntvdm32", "-c", "{output}"]]

@@ -4,8 +4,7 @@
   "title": "crodev project file (contract §4.2)",
   "type": "object",
   "required": [
-    "build",
-    "schema_version"
+    "build"
   ],
   "properties": {
     "schema_version": {

@@ -36,8 +36,8 @@ qbx_dir = "{dos_sdk_path}/tools/qbx71"
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
 # 挂载是数据（用户指令）：args 模板即挂载方式，{sdk_dir}/{work_dir}
-# 等由程序注入
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
+# 等由程序注入。挂载 sdk/tools（工具目录）而不是 sdk 根目录
+args = ["-c", "mount {sdk_drive} {sdk_tools}",
         "-c", "mount {work_drive} {work_dir}",
         "-c", "{work_drive}:"]
 

@@ -7,8 +7,9 @@ set "SCRIPT_DIR=%~dp0"
 rem Remove trailing backslash
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 
-rem Run dosforge __main__.py directly (avoids double-import warning from -m)
+rem Run dosforge as module (avoids double-import warning from -m)
+rem Add project root to PYTHONPATH so dosforge package is importable from any CWD
 setlocal
 set "PYTHONPATH=%SCRIPT_DIR%;%PYTHONPATH%"
-python "%SCRIPT_DIR%\dosforge\__main__.py" %*
+python -m dosforge %*
 endlocal

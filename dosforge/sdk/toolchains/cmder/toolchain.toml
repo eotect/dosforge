@@ -13,25 +13,21 @@ display_name = "cmder DOS command executor daemon"
 config_version = "1.0.0"
 
 [path]
-tools_dir = "{kit_root}/tools"
+tools_dir = "{pkg_tools}"
 dos_work_drive = "c"
 dos_sdk_drive = "d"
 dos_work_dir = "{dos_work_drive}:"
-dos_tools_dir = "{dos_sdk_drive}:\\tools"
-
-[tools]
-tools_dir = "{kit_root}/tools"
-dosbox_dir = "tools/dosbox-x"
-cmder_dir = "{dos_tools_dir}/cmder"
+dos_tools_dir = "{dos_sdk_drive}:"
+dos_pkg_drive = "e"
+dos_pkg_tools_dir = "{dos_pkg_drive}:"
 
 [tools.dosbox]
-path = "{tools_dir}/dosbox-x/dosbox-x.exe"
+path = "{sdk_tools}/dosbox-x/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {kit_root}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
+args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {sdk_tools}", "-c", "mount {dos_pkg_drive} {pkg_tools}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
 
 [tools.cmder]
-path = "{dos_tools_dir}/cmder/cmder.exe"
-args = "-q"
+path = "{dos_pkg_tools_dir}\\cmder\\cmder.exe"
 type = "dos"
 
 [tools.cmder_ctrl]

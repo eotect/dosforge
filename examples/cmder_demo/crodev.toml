@@ -1,36 +1,26 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
-
-[project]
-name = "test_cmder"
-description = ""
-tool_version = "0.1.0"
 
 [path]
-tools_dir = "{kit_root}/tools"
+tools_dir = "{pkg_tools}"
 dos_work_drive = "c"
 dos_sdk_drive = "d"
 dos_work_dir = "{dos_work_drive}:"
-dos_tools_dir = "{dos_sdk_drive}:\\tools"
+dos_tools_dir = "{dos_sdk_drive}:"
+dos_pkg_drive = "e"
+dos_pkg_tools_dir = "{dos_pkg_drive}:"
 
 [toolchain]
 id = "cmder"
 model = "daemon"
 config_version = "1.0.0"
 
-[tools]
-tools_dir = "{kit_root}/tools"
-dosbox_dir = "tools/dosbox-x"
-cmder_dir = "{dos_tools_dir}/cmder"
-
 [tools.dosbox]
-path = "{tools_dir}/dosbox-x/dosbox-x.exe"
+path = "{sdk_tools}/dosbox-x/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {kit_root}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
+args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {sdk_tools}", "-c", "mount {dos_pkg_drive} {pkg_tools}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
 
 [tools.cmder]
-path = "{dos_tools_dir}/cmder/cmder.exe"
-args = "-q"
+path = "{dos_pkg_tools_dir}\\cmder\\cmder.exe"
 type = "dos"
 
 [tools.cmder_ctrl]
@@ -43,11 +33,6 @@ type = "internal"
 id = "daemon"
 config_version = "1.0.0"
 display_name = "cmder daemon mode"
-
-# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
-#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
-#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
-#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
 
 [sources]
 

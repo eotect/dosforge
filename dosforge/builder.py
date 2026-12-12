@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from dosforge.config import load_model, load_toolchain, merge_configs, resolve_sdk_dir
+from dosforge.config import load_model, load_toolchain, merge_configs, resolve_sdk_dir, program_home
 from dosforge.errors import CrodevError
 from dosforge.pathpolicy import check_path_policy
 from dosforge.sentinel import SentinelSet, judge_sentinels
@@ -391,7 +391,7 @@ def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
 
 def _verify_assets_flexible(project_root: Path, kit_root: Path, assets: dict,
                             sdk_dir: Path | None = None) -> None:
-    """Verify assets that may live under the kit (absolute or kit-relative)
+    r"""Verify assets that may live under the kit (absolute or kit-relative)
     or the project. Tries project-relative first, then kit-relative, then
     the DOS view: paths like d:\tools\... are sdk-root-relative inside
     DOSBox (builder mounts d: = sdk root), so strip the drive and look
@@ -935,6 +935,9 @@ def resolve_config(root, kit_root=None):
         "kit_root": kit_root_text,
         "work_dir": str(root),
         "work_path": str(root),
+        "project_dir": str(root),
+        "pkg_tools": str(program_home() / "tools"),
+        "sdk_tools": str(sdk_dir / "tools"),
     }
     random_cache: dict[str, str] = {}
     # 定义命名空间，按 crodev.toml 物理出现顺序遍历（user directive）。
@@ -1042,6 +1045,171 @@ def load_expanded(root, kit_root=None):
     return {"cfg": cfg, "cfg_data": cfg_data, "define_map": define_map,
             "mapping": mapping, "phases": phases, "tools": tools,
             "model": model, "sdk_dir": resolve_sdk_dir(kit_abs)}
+
+
+def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
+                    sentinels, timeout, sdk_dir, tc_id, tool_types,
+                    tool_tables, define_map, mapping,
+                    phases_run, passthrough=False):
+    """命令级执行（user directive 2026-12-13）：phase 只是命令的容器，
+    每条命令独立判定是不是 DOS、独立执行、独立返回结果。
+
+    相邻的同 kind 命令合并成一个 group：连续 DOS 命令 -> 一个 dosbox 脚本
+    （省 dosbox 启动开销）；host 命令逐条直跑。group 按出现顺序保序执行。
+    """
+    from dosforge.config import resolve_sdk_dir as _rsd
+    for kind, commands in groups:
+        is_dos = (kind == "dos")
+        relay = False
+        if not is_dos and commands:
+            first_exe = commands[0][0] if commands[0] else ""
+            if first_exe in ("cmder_ctrl", BUILTIN_TOOL_VALUE):
+                relay = True
+            elif first_exe:
+                rp = _resolve_tool_path(root, sdk_dir, first_exe)
+                relay = bool(sdk_dir) and rp.is_file() and _is_under(rp, sdk_dir)
+        # （user directive 2026-12-13）程序不知道 DOS 路径 mapping，
+        # mountpoint 由配置决定——DOS 工具不检查路径、不算 mapping。
+        # DOS 侧路径形态由 phase.py 的 {dos_*} 定义 / $DOSPATH 作者决定。
+
+        # 渲染该 group 的命令为 token-list
+        cmd_list = commands
+        daemon_launch = False
+        if is_dos:
+            if _dosbox_is_host_fake(root, sdk_dir, tools):
+                rendered = []
+                for raw in cmd_list:
+                    out_tokens: list[str] = []
+                    i = 0
+                    while i < len(raw):
+                        tok = raw[i]
+                        if tok == "-c" and i + 1 < len(raw):
+                            inner = raw[i + 1]
+                            inner_list = (inner if isinstance(inner, list)
+                                          else [inner])
+                            for ic in inner_list:
+                                out_tokens += ["-c", _to_dos_paths(ic)]
+                            i += 2
+                        else:
+                            out_tokens.extend(
+                                inner if isinstance((inner := tok), list)
+                                else [inner])
+                            i += 1
+                    rendered.append(out_tokens)
+            else:
+                rendered = []
+                for raw in cmd_list:
+                    first = str(raw[0]) if raw else ""
+                    is_dosbox_form = (
+                        first.lower() == "dosbox"
+                        or ("-c" in raw))
+                    if not is_dosbox_form:
+                        # 裸工具命令（如 ["wcc", "-d2", ..., "main.c"]）：
+                        # 整条 = 一行脚本命令，args 不能扇出成独立命令
+                        # （user directive: 一个 list = 一个命令）
+                        line = " ".join(
+                            str(t) for t in raw if str(t))
+                        rendered.append(_to_dos_paths(line))
+                        continue
+                    rest = list(raw[1:])  # skip dosbox token
+                    i = 0
+                    while i < len(rest):
+                        tok = rest[i]
+                        if tok == "-c" and i + 1 < len(rest):
+                            inner = rest[i + 1]
+                            inner_list = (inner if isinstance(inner, list)
+                                          else [inner])
+                            for ic in inner_list:
+                                if str(ic).lstrip().lower().startswith("mount "):
+                                    continue
+                                rendered.extend([_to_dos_paths(ic)])
+                            i += 2
+                        else:
+                            tok_list = tok if isinstance(tok, list) else [tok]
+                            rendered.extend(
+                                _to_dos_paths(t) for t in tok_list)
+                            i += 1
+                import re as _re
+                daemon_exe = str(define_map.get(tc_id, "")).replace("/", "\\")
+                while "\\\\" in daemon_exe:
+                    daemon_exe = daemon_exe.replace("\\\\", "\\")
+                daemon_launch = any(
+                    _re.search(r"(?i)\bstart\s+\S*\.exe", c)
+                    or (daemon_exe and
+                        daemon_exe.lower() in c.replace("/", "\\").lower())
+                    for c in rendered)
+        else:
+            daemon_launch = False
+            tool_names = set()
+            for tp in tools.values():
+                if isinstance(tp, str) and tp:
+                    tool_names.add(Path(tp.split(" ", 1)[0]).name.lower())
+            for name, tbl in tool_tables.items():
+                tool_names.add(name.lower())
+                p = tbl.get("path")
+                if isinstance(p, str) and p:
+                    tool_names.add(Path(p.split(" ", 1)[0]).name.lower())
+            groups_list: list[list[str]] = []
+            current: list[str] = []
+            for raw in cmd_list:
+                first_tok = raw[0] if raw else ""
+                rendered_first = Path(str(first_tok)).name.lower()
+                is_command_line = (len(raw) > 1 and rendered_first in tool_names)
+                if is_command_line:
+                    if current:
+                        groups_list.append(current)
+                        current = []
+                    groups_list.append([str(t) for t in raw])
+                else:
+                    current.extend(str(t) for t in raw)
+            if current:
+                groups_list.append(current)
+            rendered = groups_list
+
+        # 解析每个命令的可执行为绝对路径（DOS 保持 DOS 视图）
+        resolved_elements: list[list[str]] = []
+        for element in rendered:
+            toks = ([t for t in element if str(t)]
+                    if isinstance(element, list)
+                    else [t for t in element.split(" ") if t])
+            if is_dos and not _dosbox_is_host_fake(root, sdk_dir, tools):
+                resolved_elements.append([str(t) for t in toks])
+                continue
+            exe = str(toks[0]) if toks else ""
+            tok_path = Path(exe)
+            if not tok_path.is_absolute():
+                bare = define_map.get(exe)
+                rp = _resolve_tool_path(root, sdk_dir, bare) if bare else None
+                if rp is None or not rp.is_file():
+                    rp = _resolve_tool_path(root, sdk_dir, exe)
+                if rp is not None and rp.is_file():
+                    toks = [str(rp)] + [str(t) for t in toks[1:]]
+            resolved_elements.append([str(t) for t in toks])
+        rendered = resolved_elements
+
+        output_rel = mapping.get("output")
+        if output_rel:
+            output_path = root / output_rel
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+        phases_run.append(phase_name)
+        _run_phase(
+            root=root,
+            phase_name=phase_name,
+            rendered=rendered,
+            tools=tools,
+            build_dir=build_dir,
+            log_rel=log_rel,
+            sentinels=sentinels,
+            timeout=timeout,
+            sdk_dir=sdk_dir,
+            is_dos_phase=is_dos,
+            tc_id=tc_id,
+            tool_types=tool_types,
+            tool_tables=tool_tables,
+            define_map=define_map,
+            daemon_launch=daemon_launch,
+            passthrough=passthrough,
+        )
 
 
 def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
@@ -1192,52 +1360,17 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         if not Path(p.split(" ", 1)[0]).suffix:
             continue
         if tbl.get("type") == "dos":
-            # DOS-view path (d:/...): runs INSIDE the box where d: is
-            # the mounted sdk — verify against the sdk tree instead
-            dos_p = define_map.get(name, p).replace("\\", "/")
-            while "//" in dos_p:
-                dos_p = dos_p.replace("//", "/")
-            if len(dos_p) > 2 and dos_p[1] == ":" and sdk_dir:
-                expanded_tools[name] = str(sdk_dir / dos_p[3:].lstrip("/"))
-            else:
-                expanded_tools[name] = dos_p
+            # （user directive 2026-12-13）DOS 工具不检查路径：它跑在
+            # DOSBox 内（mountpoint 由配置决定），host 没有对应路径可查。
+            continue
         else:
             expanded_tools[name] = define_map.get(name, p)
     _check_tools_available(root, sdk_dir, expanded_tools)
 
-    # DOS-side view of definitions: sdk-relative tool paths become
-    # d:\-relative DOS paths (d: = sdk root); other values pass through.
-    # The daemon exe runs from the SDK (d:\tools\cmder\cmder.exe) — no
-    # project-side staging (user directive).
+    # （user directive 2026-12-13）删除 dos_defs / dos_mapping：程序不知道
+    # DOS 路径 mapping，mountpoint 由配置决定。DOS 侧路径形态由作者在
+    # 定义里显式写（{dos_*} / $DOSPATH），builder 不猜、不算、不检查。
     tc_id = cfg_data["toolchain"]["id"]
-    dos_defs: dict[str, str] = {}
-    for k, v in define_map.items():
-        if not isinstance(v, str):  # lists (sources) pass through
-            dos_defs[k] = v
-            continue
-        if not v:
-            dos_defs[k] = v
-            continue
-        p = Path(v)
-        if not p.is_absolute():
-            sdk_candidate = sdk_dir / p
-            if sdk_candidate.is_file():
-                dos_defs[k] = "d:\\" + p.as_posix().replace("/", "\\")
-                continue
-            root_candidate = root / p
-            if root_candidate.is_file():
-                dos_defs[k] = str(p.as_posix().replace("/", "\\"))
-                continue
-        else:
-            # absolute host path: map it INTO the mounted drives — an
-            # sdk-prefixed path becomes d:\<rest> (the sdk IS d:)
-            try:
-                rel = p.relative_to(sdk_dir)
-                dos_defs[k] = "d:\\" + rel.as_posix().replace("/", "\\")
-                continue
-            except ValueError:
-                pass
-        dos_defs[k] = v
     # PREPROCESS output (the ONLY expansion — user directive):
     # resolved_phases from resolve_config carries every phase command
     # fully evaluated ({name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH).
@@ -1397,36 +1530,9 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             relay = bool(sdk_dir) and rp.is_file() and _is_under(rp, sdk_dir)
         # real DOSBox renders placeholder VALUES as DOS drive paths
         # (C: = project root, D: = sdk root); host fakes keep host paths.
-        # Compute the render mapping BEFORE the {#repeat} fanout so
-        # placeholder substitution happens exactly once with mapped values.
-        dos_mapping = mapping
+        # （user directive 2026-12-13）删除 dos_mapping：程序不知道 DOS 路径
+        # mapping，mountpoint 由配置决定。DOS 工具不检查路径、不算 mapping。
         obj_dir = cfg_data["build"].get("obj_dir", "build")
-        if is_dos or relay:
-            # cmd in DOS tolerates backslashes only in file positions —
-            # forward-slash host forms break tcc/tlink file arguments.
-            # dos_defs (staged daemon paths) win over plain values; the
-            # contract DOS-path conversion below refines the rest.
-            def _bs(v):
-                if isinstance(v, str):
-                    return v.replace("/", "\\") if v else v
-                if isinstance(v, dict):
-                    return {k: _bs(x) for k, x in v.items()}
-                return [_bs(x) for x in v] if isinstance(v, list) else v
-            # dos_defs WIN: they carry the DOS-side forms (d:\...)
-            # for keys whose mapping value is a host-absolute path
-            dos_mapping = {**_bs(mapping), **_bs(dos_defs)}
-        if (is_dos
-                and _dosbox_is_host_fake(root, kit_root, tools)):
-            # Host fake: no drive mounts, but cmd's copy/redirection treat
-            # forward slashes as switches — normalize mapping values to
-            # backslash form (values are host paths, project/kit rooted)
-            def _bs(v):
-                if isinstance(v, str):
-                    return v.replace("/", "\\") if v else v
-                if isinstance(v, dict):
-                    return {k: _bs(x) for k, x in v.items()}
-                return [_bs(x) for x in v] if isinstance(v, list) else v
-            dos_mapping = {k: _bs(v) for k, v in mapping.items()}
 
         # Builtin tool phases (tool value "internal"): the builder runs
         # the operation itself — no external executable, no phase render.
@@ -1462,8 +1568,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                             verbose = True
                     raw_name = str(rest[0]) if rest else ""
                     # the file NAME may reference definitions/sources
-                    # ({link_rsp}) — render through dos_mapping like the
-                    # write_file args are FINAL text (preprocess
+                    # ({link_rsp}) — args are FINAL text (preprocess
                     # contract): no evaluation here — only the \\n
                     # escape normalization (mechanical) below
                     name = str(raw_name)
@@ -1560,183 +1665,48 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
                 _is_dos_ref2((cmd[0] if isinstance(cmd, list) else cmd))
                 for cmd in expanded_cmd_list if cmd)
 
-        # Phase composition (§7.3 + multi-source ext):
-        # - DOS phases: keep argv shape [dosbox, -c, cmd, ...] — the DOS
-        #   branch folds -c pairs (per-command fanout from {#repeat} works
-        #   on the -c argument strings)
-        # - native phases: argv tokens join into command lines; user
-        #   multi-command elements (full command strings starting with a
-        #   tool name) each run separately
-        cmd_list = expanded_cmd_list  # single source for both branches
-        if is_dos:
-            if _dosbox_is_host_fake(root, kit_root, tools):
-                # host fake (test .bat): the fake needs its FULL argv to
-                # record it and execute the -c commands itself; -c inner
-                # commands get QUOTED so '&&' survives cmd parsing
-                rendered = []
-                for raw in cmd_list:
-                    # tokens are FINAL text (load-time contract): no
-                    # re-evaluation here, only assembly + DOS form
-                    out_tokens: list[str] = []
-                    i = 0
-                    while i < len(raw):
-                        tok = raw[i]
-                        if tok == "-c" and i + 1 < len(raw):
-                            inner = raw[i + 1]
-                            inner_list = (inner if isinstance(inner, list)
-                                          else [inner])
-                            for ic in inner_list:
-                                # DOS path form for inner commands too;
-                                # NO manual quoting — list argv lets the
-                                # CRT handle space-containing elements
-                                out_tokens += ["-c", _to_dos_paths(ic)]
-                            i += 2
-                        else:
-                            out_tokens.extend(inner if isinstance((inner := tok), list)
-                                              else [inner])
-                            i += 1
-                    rendered.append(out_tokens)  # TOKEN LIST (no join)
-            else:
-                # real DOSBox: the builder itself launches DOSBox (§6.3),
-                # so ONLY the inner -c commands go into the script — never
-                # the dosbox executable (nesting DOSBox in DOSBox is a
-                # serious error)
-                rendered = []
-                for raw in cmd_list:
-                    # tokens are FINAL text (preprocess contract): no
-                    # re-evaluation — only assembly + DOS slash form.
-                    # The tool-reference expansion put the mount pairs
-                    # in the command ([dosbox.path, "-c", "mount ...",
-                    # ..., "-c", <dos cmd>]): mount pairs are HOST
-                    # arguments (the builder's launch below already
-                    # carries [tools.dosbox].args) — they do NOT go
-                    # into the DOS script; only real DOS commands do.
-                    rest = list(raw[1:])  # skip the dosbox token
-                    i = 0
-                    while i < len(rest):
-                        tok = rest[i]
-                        if tok == "-c" and i + 1 < len(rest):
-                            inner = rest[i + 1]
-                            inner_list = (inner if isinstance(inner, list)
-                                          else [inner])
-                            for ic in inner_list:
-                                if str(ic).lstrip().lower().startswith(
-                                        "mount "):
-                                    continue  # host arg — not a DOS command
-                                rendered.extend([_to_dos_paths(ic)])
-                            i += 2
-                        else:
-                            tok_list = tok if isinstance(tok, list) else [tok]
-                            rendered.extend(
-                                _to_dos_paths(t) for t in tok_list)
-                            i += 1
-                # daemon = a DOS tool that runs LONG (blocking the script
-                # until dos_exit): the toolchain's own exe path appearing
-                # in the rendered script lines (slash-normalized), or an
-                # explicit DOS `start` (detach semantics)
-                import re as _re
-                daemon_exe = str(define_map.get(tc_id, "")).replace(
-                    "/", "\\")
-                while "\\\\" in daemon_exe:
-                    daemon_exe = daemon_exe.replace("\\\\", "\\")
-                daemon_launch = any(
-                    _re.search(r"(?i)\bstart\s+\S*\.exe", c)
-                    or (daemon_exe and
-                        daemon_exe.lower() in c.replace("/", "\\").lower())
-                    for c in rendered)
+        # 命令级判定：dosbox/type=="dos" -> dos；internal/windows/console -> host
+        def _cmd_kind(raw) -> str:
+            tok = str(raw[0] if isinstance(raw, list) and raw else raw)
+            tbl = tool_tables.get(tok)
+            if isinstance(tbl, dict):
+                if tok == "dosbox":
+                    return "dos"  # 容器
+                return tbl.get("type", "windows")
+            for _tn, _t in tool_tables.items():
+                if not isinstance(_t, dict):
+                    continue
+                _p = str(_t.get("path", ""))
+                if _p and (tok == _p or Path(tok).name == Path(_p).name):
+                    if _tn == "dosbox":
+                        return "dos"
+                    return _t.get("type", "windows")
+            if tok in BUILTIN_TOOLS:
+                return "host"
+            return "host"
 
-        else:
-            # host phases: definitions are already concrete in the expanded
-            # copy — render from it (no DOS-side forms needed)
-            daemon_launch = False  # host phases never launch a daemon
-            cmd_list = expanded_cmd_list
-            tool_names = set()
-            for tp in tools.values():
-                if isinstance(tp, str) and tp:
-                    tool_names.add(Path(tp.split(" ", 1)[0]).name.lower())
-            # new [tools.X] layout: paths live in tool_tables, not in
-            # the legacy tools strings — without these the multi-command
-            # grouping never fires and a {#repeat} fanout collapses into
-            # ONE concatenated command line. Both the KEY (barename used
-            # as argv[0]) and the exe file name are registered.
-            for name, tbl in tool_tables.items():
-                tool_names.add(name.lower())
-                p = tbl.get("path")
-                if isinstance(p, str) and p:
-                    tool_names.add(Path(p.split(" ", 1)[0]).name.lower())
-            # TOKEN-LIST groups (host branch runs them as list argv —
-            # no shell tokenization, no -c quoting anywhere)
-            groups: list[list[str]] = []
-            current: list[str] = []
-            for raw in cmd_list:
-                # raw is a list of FINAL argv tokens (preprocess
-                # contract) — no re-evaluation, just assembly
-                first_tok = raw[0] if raw else ""
-                rendered_first = Path(str(first_tok)).name.lower()
-                is_command_line = (len(raw) > 1 and rendered_first in tool_names)
-                if is_command_line:
-                    if current:
-                        groups.append(current)
-                        current = []
-                    groups.append([str(t) for t in raw])
-                else:
-                    current.extend(str(t) for t in raw)
-            if current:
-                groups.append(current)
-            rendered = groups
-        # resolve EVERY command's executable to an absolute path ([tools]
-        # paths are sdk-root-relative; the precheck guarantees existence).
-        # DOS phases keep DOS-view paths (d:\tools\...): the exe runs
-        # INSIDE the box where the sdk-relative form is already correct,
-        # and a host absolute path is meaningless there.
-        resolved_elements: list[list[str]] = []
-        for element in rendered:
-            # '' tokens vanish (user directive): they come from
-            # blank-string substitution ({strings_flag} = "") splitting
-            # into consecutive spaces — DOS has no empty argument
-            toks = ([t for t in element if str(t)]
-                    if isinstance(element, list)
-                    else [t for t in element.split(" ") if t])
-            if is_dos and not _dosbox_is_host_fake(root, sdk_dir, tools):
-                resolved_elements.append([str(t) for t in toks])
-                continue
-            exe = str(toks[0]) if toks else ""
-            tok_path = Path(exe)
-            if not tok_path.is_absolute():
-                # barename first: the definition namespace may give the
-                # full tool path (nasm -> tools/nasm/nasm.exe)
-                bare = define_map.get(exe)
-                rp = _resolve_tool_path(root, sdk_dir, bare) if bare else None
-                if rp is None or not rp.is_file():
-                    rp = _resolve_tool_path(root, sdk_dir, exe)
-                if rp is not None and rp.is_file():
-                    toks = [str(rp)] + [str(t) for t in toks[1:]]
-            resolved_elements.append([str(t) for t in toks])
-        rendered = resolved_elements
-        phases_run.append(phase_name)
-        # Ensure the output directory exists before ANY phase runs — DOS
-        # linkers can't create parent dirs, and phases are user-named
-        # (dos_execute etc.), so the old link-only check missed them
-        output_rel = mapping.get("output", cfg_data["build"]["output"])
-        output_path = root / output_rel
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        def _cmd_kind_legacy(raw) -> str:
+            return "dos" if _phase_is_dos([raw], tools) else "host"
+
+        # 命令级路由（user directive 2026-12-13）：逐命令判定 kind，
+        # 相邻同 kind 合并成 group（连续 DOS -> 一个 dosbox 脚本），保序执行。
+        # 到达这里的命令都非 builtin 首命令（builtin 段上方已处理）。
+        _kind = _cmd_kind if tool_types else _cmd_kind_legacy
+        groups: list = []  # [(kind, [cmd, ...])]
+        for raw in expanded_cmd_list:
+            kind = _kind(raw)
+            if groups and groups[-1][0] == "dos" and kind == "dos":
+                groups[-1][1].append(raw)
+            else:
+                groups.append((kind, [raw]))
         try:
-            _run_phase(
-                root=root,
-                phase_name=phase_name,
-                rendered=rendered,
-                tools=tools,
-                build_dir=build_dir,
-                log_rel=log_rel,
-                sentinels=sentinels,
-                timeout=timeout,
-                sdk_dir=kit_root,
-                is_dos_phase=is_dos,
-                tc_id=tc_id,
-                tool_types=tool_types,
-                tool_tables=tool_tables,
-                define_map=define_map,
-                daemon_launch=daemon_launch,
+            _route_commands(
+                root=root, phase_name=phase_name, groups=groups,
+                tools=tools, build_dir=build_dir, log_rel=log_rel,
+                sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+                tc_id=tc_id, tool_types=tool_types, tool_tables=tool_tables,
+                define_map=define_map, mapping=mapping,
+                phases_run=phases_run,
             )
         except CrodevError:
             # a failed phase must not leave the daemon hanging (user

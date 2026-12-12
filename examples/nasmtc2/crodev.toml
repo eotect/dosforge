@@ -37,9 +37,9 @@ id = "tc201"
 config_version = "1.0.0"
 
 [tools] #也是定义
-dosbox_dir = "tools/dosbox-x"
-nasm_dir = "tools/nasm"
-tcc_dir = "{dos_sdk_path}/tools/tc201"
+dosbox_dir = "{sdk_tools}/dosbox-x"
+nasm_dir = "{sdk_tools}/nasm"
+tcc_dir = "{dos_sdk_path}\\tc201"
 # 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
 # 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
 
@@ -50,16 +50,16 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_dir}",
-        "-c", "mount {dos_work_drive} {work_dir}",
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
+        "-c", "mount {dos_work_drive} .",
         "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
-path = "{tcc_dir}/tcc.exe"
+path = "{tcc_dir}\\tcc.exe"
 type = "dos"
 
 [tools.tlink]
-path = "{tcc_dir}/tlink.exe"
+path = "{tcc_dir}\\tlink.exe"
 type = "dos"
 
 
@@ -92,9 +92,9 @@ post_build = ""
 
 [sources]
 asm_sources = ["{entry}","liba.asm", "libb.asm", "libc.asm"]
-asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\.asm$/,.obj)" # $BUILD(LISTORSTRING,SEP,PREFIX,FIND,REPLACE)
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)" # $BUILD(LISTORSTRING,SEP,PREFIX,FIND,REPLACE)
 c_sources = ["{main}","f1.c","f2.c"]
-c_objects = "$BUILD({c_sources},+,{obj_dir},/\.c$/,.obj)"
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
 link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 link_rsp = "{obj_dir}/link.rsp"
 

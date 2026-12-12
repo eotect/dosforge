@@ -15,5 +15,7 @@ else
     PYTHON="python"
 fi
 
-# Run dosforge __main__.py directly (avoids double-import warning from -m)
-"${PYTHON}" "${SCRIPT_DIR}/dosforge/__main__.py" "$@"
+# Run dosforge as module (avoids double-import warning from -m)
+# Add project root to PYTHONPATH so dosforge package is importable from any CWD
+export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH}"
+"${PYTHON}" -m dosforge "$@"

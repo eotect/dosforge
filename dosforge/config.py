@@ -72,21 +72,12 @@ def default_kit_root() -> "Path":
 
 
 def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
-    """Normalize a kit root to the directory containing toolchains/.
+    """kit_root IS the sdk directory (user directive: single layout).
 
-    Accepts both layouts:
-      - a kit root containing toolchains/  (contract §5.1 kit layout)
-      - the sdk/ directory itself (contains toolchains/ directly)
-      - an absolute path already pointing to the sdk directory
-    This function is idempotent - calling it multiple times returns the same result.
+    {kit_root} = {sdk_dir} — the same directory. No <root>/sdk inference.
+    Idempotent.
     """
-    root = Path(kit_root)
-    # kit_root 已经是 sdk 目录本身（含 toolchains/）→ 原样返回
-    if (root / "toolchains").is_dir():
-        return root
-    # 否则按 <kit_root>/sdk 布局规范化；若两者都不含 toolchains/，
-    # 仍返回 <kit_root>/sdk，让 load_* 报错时显示它查过的路径。
-    return root / "sdk"
+    return Path(kit_root)
 
 
 def _fail(number: int, message: str, file: str = PROJECT_FILE, hint: str = "") -> CrodevError:
@@ -94,7 +85,7 @@ def _fail(number: int, message: str, file: str = PROJECT_FILE, hint: str = "") -
 
 
 def _repair_basic_string_escapes(text: str) -> str:
-    """Double lone backslashes inside TOML basic strings.
+    r"""Double lone backslashes inside TOML basic strings.
 
     Windows paths in hand-written TOML are a common footgun: "d:\tools\tcc"
     is invalid (\t is a tab, \l illegal). When tomllib rejects a file, this

@@ -73,3 +73,7 @@ nul
 
 # cmder daemon runtime files (shared FS workdir)
 examples/*/cmder/
+tools/*/CMDER/
+
+# local broken-file backup (debugging leftover)
+*.broken

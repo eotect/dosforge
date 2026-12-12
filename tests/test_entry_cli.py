@@ -24,8 +24,9 @@ def _run(argv, cwd):
 class TestEntryCli:
     def test_init_creates_project(self, mock_kit, tmp_path):
         proj = tmp_path / "p1"
-        r = _run(["init", str(proj), "--toolchain", "mock", "--model", "default",
-                  "--kit-root", str(mock_kit)], cwd=tmp_path)
+        r = _run(["--kit-root", str(mock_kit),
+                  "init", str(proj), "--toolchain", "mock", "--model", "default"],
+                 cwd=tmp_path)
         assert r.returncode == 0, r.stderr
         assert (proj / "crodev.toml").is_file()
 
@@ -44,7 +45,7 @@ class TestEntryCli:
         assert not (mock_project / "build").exists()
 
     def test_list_toolchains_json(self, tmp_path, mock_kit):
-        r = _run(["list-toolchains", "--kit-root", str(mock_kit)], cwd=tmp_path)
+        r = _run(["--kit-root", str(mock_kit), "list-toolchains"], cwd=tmp_path)
         assert r.returncode == 0
         doc = json.loads(r.stdout)
         assert doc["ok"] is True and "mock" in doc["toolchains"]

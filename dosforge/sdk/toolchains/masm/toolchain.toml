@@ -23,7 +23,7 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
+args = ["-c", "mount {sdk_drive} {sdk_tools}",
         "-c", "mount {work_drive} {work_dir}",
         "-c", "{work_drive}:"]
 

@@ -6,12 +6,6 @@ description = ""
 tool_version = "0.1.0"
 
 [path]
-# DOS 环境布局：盘符与挂载方式（程序检测 sdk 路径后注入以下定义）
-#   {dos_sdk_drive}  = dos_sdk_drive 的值（DOS 里 sdk 根的盘符）
-#   {sdk_dir}    = sdk 根的 host 绝对路径（mount 的源）
-#   {dos_work_drive} = dos_work_drive 的值（DOS 里项目根的盘符）
-#   {work_dir}   = 项目根的 host 绝对路径（mount 的源）
-#   {sdk_path}   = sdk 根的 host 绝对路径（同 {sdk_dir}，host 视角别名）
 dos_sdk_drive = "d"
 dos_sdk_path = "{dos_sdk_drive}:/"
 dos_work_drive = "c"
@@ -36,9 +30,9 @@ id = "tc201"
 config_version = "1.0.0"
 
 [tools] #也是定义
-dosbox_dir = "tools/dosbox-x"
-nasm_dir = "tools/nasm"
-tcc_dir = "{dos_sdk_path}/tools/tc201"
+dosbox_dir = "{sdk_tools}/dosbox-x"
+nasm_dir = "{sdk_tools}/nasm"
+tcc_dir = "{dos_sdk_path}/tc201"
 # 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
 # 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
 
@@ -49,8 +43,8 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_dir}",
-        "-c", "mount {dos_work_drive} {work_dir}",
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
+        "-c", "mount {dos_work_drive} .",
         "-c", "{dos_work_drive}:"]
 
 [tools.tcc]

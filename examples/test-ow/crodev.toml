@@ -1,5 +1,4 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
 name = "test-ow"
@@ -8,10 +7,8 @@ tool_version = "0.1.0"
 
 [path]
 dos_sdk_drive = "d"
-dos_sdk_path = "{dos_sdk_drive}:\\"
+dos_sdk_path = "{dos_sdk_drive}:\\\\"
 dos_work_drive = "c"
-watcom_dir = "{kit_root}/tools/watcom"
-watcom_bin_dir = "{kit_root}/tools/watcom/binnt64"
 
 [path.default]
 require_ascii = true
@@ -41,7 +38,9 @@ env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
+args = ["-c", "mount {sdk_drive} {sdk_tools}",
+        "-c", "mount {work_drive} {work_dir}",
+        "-c", "{work_drive}:"]
 
 [tools.devel]
 path = "check.bat"
@@ -60,16 +59,16 @@ type = "console"
 env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/dos"]
 
 
-
 [model]
 id = "small"
 config_version = "2.0.0"
 
 [defines]
-library_path = "lib286\dos"
-library_path_host = "{watcom_dir}\{library_path}"
-library_path_dos = "$DOSPATH({watcom_dir}\{library_pth})"
+library_path = "lib286\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
 runtime_lib = "clibs.lib"
+
 
 
 [build]
@@ -93,9 +92,9 @@ exitcode = "exitcode.txt"
 
 [build.defines]
 wasm_model = "-bt=dos -ms"
-objects1 = "$BUILD({c_sources},\,,{obj_dir},/\\.c$/,.obj)"
-objects2 = "$BUILD({asm_sources},\,,{obj_dir},/\\.asm$/,.obj)"
-link_directives = "LIBPATH {library_path_host}\nFORMAT DOS\nFILE {objects1}\nFILE {objects2}\nLIBRARY {runtime_lib},{,extra_libs}\nNAME {output}"
+objects1 = "$BUILD({c_sources},\\,,{obj_dir},/\\\\.c$/,.obj)"
+objects2 = "$BUILD({asm_sources},\\,,{obj_dir},/\\\\.asm$/,.obj)"
+link_directives = "LIBPATH {library_path_host}\\nFORMAT DOS\\nFILE {objects1}\\nFILE {objects2}\\nLIBRARY {runtime_lib},{,extra_libs}\\nNAME {output}"
 link_file = "{obj_dir}/link.lnk"
 
 [build.hooks]
@@ -110,10 +109,8 @@ compile = [
   ["wcc","{#c_sources} -fo={obj_dir}/{item_stem}.obj"]
 ]
 link = [
-  ["write_file", "--dos", "--ansi", "{link_file}", "{link_directives}"], 
+  ["write_file", "--dos", "--ansi", "{link_file}", "{link_directives}"],
   ["wlink", "@{link_file}"],
   ["ntvdm32","-c","{output}"],
 #  ["write_file","{obj_dir}/build.ok","0"]
 ]
-
-

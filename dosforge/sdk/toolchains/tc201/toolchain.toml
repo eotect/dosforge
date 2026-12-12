@@ -44,9 +44,9 @@ root = "{dos_sdk_drive}:\\"
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
 # builder 内建）。标量键同时是普通定义（dosbox_dir 等可被引用）。
-dosbox_dir = "tools/dosbox-x"
-nasm_dir = "tools/nasm"
-tcc_dir = "{dos_sdk_path}/tools/tc201"
+dosbox_dir = "{sdk_tools}/dosbox-x"
+nasm_dir = "{sdk_tools}/nasm"
+tcc_dir = "{dos_sdk_path}/tc201"
 
 [tools.nasm]
 path = "{nasm_dir}/nasm.exe"
@@ -55,11 +55,11 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-# 挂载是数据（用户指令）：args 模板即挂载方式，{sdk_dir}/{work_dir}
-# 等由程序注入
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
-        "-c", "mount {work_drive} {work_dir}",
-        "-c", "{work_drive}:"]
+# 挂载是数据（用户指令）：args 模板即挂载方式。D: = sdk/tools（工具目录，
+# 不是 sdk 根）；C: = 项目根（mount .）
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
+        "-c", "mount {dos_work_drive} .",
+        "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
 path = "{tcc_dir}/tcc.exe"
@@ -91,9 +91,9 @@ c_flags = "-ms"
 c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
 asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
 c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
-# lib 跨 model 共享（tools/tc201/lib）——从 model [assets] 迁来
-start_obj = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
-runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
+# lib 跨 model 共享（tools/tc201/lib）——D: 已挂 sdk/tools，去重复 tools
+start_obj = "{dos_sdk_path}/tc201/lib/c0s.obj"
+runtime_lib = "{dos_sdk_path}/tc201/lib/cs.lib"
 link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
 [build.phases]

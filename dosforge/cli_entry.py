@@ -19,7 +19,11 @@ from dosforge.migrate import migrate_model, migrate_toolchain, upgrade_model_con
 from dosforge.writer import set_project_field
 
 
-def _kit_root_from(cfg_data: dict, root: Path) -> Path:
+def _kit_root_from(cfg_data: dict, root: Path, override: str | None = None) -> Path:
+    # 命令行 --kit-root 优先（全局参数，覆盖项目冻结值与默认解析链）
+    if override:
+        p = Path(override)
+        return p.resolve() if p.is_absolute() else (root / override).resolve()
     explicit = cfg_data.get("kit_root")
     if explicit:
         explicit_path = Path(str(explicit))
@@ -63,14 +67,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dryrun", action="store_true",
                         help="print the commands that WOULD run, execute "
                              "nothing (supported by run)")
+    # --kit-root 是全局参数（user directive）：SDK 根目录，覆盖项目冻结值
+    # 与默认解析链（user sdk -> 包内兜底）。对所有命令生效，体现在 --help。
+    parser.add_argument("--kit-root", default=None,
+                        help="SDK root directory. Overrides the project's frozen "
+                             "kit_root and the default resolution chain "
+                             "(user sdk dir -> bundled sdk). Applies to all commands.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="create a project")
     p_init.add_argument("dir")
     p_init.add_argument("--toolchain", required=True)
     p_init.add_argument("--model", required=True)
-    p_init.add_argument("--kit-root", default=None,
-                        help="SDK root (default: <dosforge.py directory>/sdk)")
 
     sub.add_parser("build", help="execute the build")
     p_run = sub.add_parser("run", help="build and run; or run one tool/phase")
@@ -85,21 +93,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_mig = sub.add_parser("migrate-model", help="switch memory model")
     p_mig.add_argument("--to", required=True)
-    p_mig.add_argument("--kit-root", default=None,
-                       help="SDK root (default: the project's kit_root, else <program home>/sdk)")
 
     p_mit = sub.add_parser("migrate-toolchain", help="switch toolchain")
     p_mit.add_argument("--to", required=True)
-    p_mit.add_argument("--kit-root", default=None,
-                       help="SDK root (default: the project's kit_root, else <program home>/sdk)")
 
     p_lt = sub.add_parser("list-toolchains", help="list available toolchains")
-    p_lt.add_argument("--kit-root", default=None,
-                      help="SDK root (default: <dosforge.py directory>/sdk)")
     p_lm = sub.add_parser("list-models", help="list models of a toolchain")
     p_lm.add_argument("--toolchain", required=True)
-    p_lm.add_argument("--kit-root", default=None,
-                      help="SDK root (default: <dosforge.py directory>/sdk)")
 
     p_set = sub.add_parser("set", help="set a whitelisted config field")
     p_set.add_argument("key")
@@ -138,25 +138,25 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "resolve":
             from dosforge.cli import run_resolve
-            kit_root = _kit_root_from(cfg_data, root)
+            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
             print(run_resolve(root, kit_root=kit_root))
             return 0
 
         if args.command == "export":
             from dosforge.cli import run_export
-            kit_root = _kit_root_from(cfg_data, root)
+            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
             run_export(root, args.file, kit_root=kit_root, force=args.force)
             return 0
 
         if args.command == "build":
-            kit_root = _kit_root_from(cfg_data, root)
+            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
             result = run_build(root, kit_root=kit_root)
             if args.json:
                 print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
             return 0
 
         if args.command == "run":
-            kit_root = _kit_root_from(cfg_data, root)
+            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
             if getattr(args, "target", None):
                 from dosforge.cli import run_target
                 run_target(root, args.target[0], list(args.target[1:]),
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify":
-            kit_root = _kit_root_from(cfg_data, root)
+            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
             problems = run_verify(root, kit_root=kit_root)
             if args.json:
                 print(json.dumps({"ok": not problems, "problems": problems}, ensure_ascii=False))
@@ -191,18 +191,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if not problems else 1
 
         if args.command == "upgrade-model-config":
-            upgrade_model_config(root, kit_root=_kit_root_from(cfg_data, root))
+            upgrade_model_config(root, kit_root=_kit_root_from(cfg_data, root, args.kit_root))
             print("model configuration re-expanded and hashes refreshed")
             return 0
 
         if args.command == "migrate-model":
-            kit = args.kit_root or _kit_root_from(cfg_data, root)
+            kit = _kit_root_from(cfg_data, root, args.kit_root)
             checklist = migrate_model(root, kit_root=kit, to_model=args.to)
             print(checklist)
             return 0
 
         if args.command == "migrate-toolchain":
-            kit = args.kit_root or _kit_root_from(cfg_data, root)
+            kit = _kit_root_from(cfg_data, root, args.kit_root)
             checklist = migrate_toolchain(root, kit_root=kit, to_toolchain=args.to)
             print(checklist)
             return 0

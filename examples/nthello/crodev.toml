@@ -1,5 +1,4 @@
 schema_version = "2.0"
-kit_root = "F:/files/workspace/projects/crodev/sdk"
 
 [project]
 name = "nthello"
@@ -7,8 +6,8 @@ description = ""
 tool_version = "0.1.0"
 
 [path]
-dos_sdk_drive = "d"
-dos_sdk_path = "{dos_sdk_drive}:\\"
+dos_tools_drive = "d"
+dos_tools_path = "{dos_tools_drive}:\\"
 dos_work_drive = "c"
 
 [path.default]
@@ -26,9 +25,9 @@ id = "tc201"
 config_version = "2.0.0"
 
 [tools]
-dosbox_dir = "tools/dosbox-x"
-nasm_dir = "tools/nasm"
-tcc_dir = "{dos_sdk_path}/tools/tc201"
+dosbox_dir = "{sdk_tools}/dosbox-x"
+nasm_dir = "{sdk_tools}/nasm"
+tcc_dir = "{dos_tools_path}\\tc201"
 
 [tools.nasm]
 path = "{nasm_dir}/nasm.exe"
@@ -37,7 +36,9 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_dir}", "-c", "mount {dos_work_drive} {work_dir}", "-c", "{dos_work_drive}:"]
+args = ["-c", "mount {dos_tools_drive} {sdk_tools}",
+        "-c", "mount {dos_work_drive} .",
+        "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
 path = "{tcc_dir}/tcc.exe"
@@ -63,15 +64,15 @@ c_sources = ["{main}"]
 extra_libs = []
 
 [defines]
-start_obj = "{dos_sdk_path}/tools/tc201/lib/c0s.obj"
-runtime_lib = "{dos_sdk_path}/tools/tc201/lib/cs.lib"
+start_obj = "{dos_tools_path}/tc201/lib/c0s.obj"
+runtime_lib = "{dos_tools_path}/tc201/lib/cs.lib"
 
 [build]
 entry = "asm_main.asm"
 main = "main.c"
 obj_dir = "build"
 out_dir = "out"
-output = "{out_dir}\\{project_name}.exe"
+output = "{out_dir}/{project_name}.exe"
 log = "{obj_dir}/build.log"
 timeout_seconds = 60
 
@@ -84,8 +85,8 @@ exitcode = "exitcode.txt"
 c_flags = "-ms"
 asm_cmd = "{nasm} -f obj"
 c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
-asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
-c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\.asm$/,.obj)"
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\.c$/,.obj)"
 link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 link_rsp = "{obj_dir}/link.rsp"
 
