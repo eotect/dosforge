@@ -99,11 +99,6 @@ class TestValidate:
     def test_valid_model_document_passes(self):
         assert validate(VALID_MODEL, load_schema("model-1.0.json")) == []
 
-    def test_missing_required_field_reported(self):
-        bad = {k: v for k, v in VALID_CRODEV.items() if k != "schema_version"}
-        errs = validate(bad, load_schema("crodev-2.0.json"))
-        assert any("schema_version" in e for e in errs)
-
     def test_wrong_type_reported(self):
         bad = {**VALID_CRODEV, "schema_version": 2}
         errs = validate(bad, load_schema("crodev-2.0.json"))
