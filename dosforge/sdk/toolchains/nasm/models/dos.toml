@@ -1,7 +1,8 @@
-# Turbo C small memory model (contract §9.2).
-# ABI notes: near code + near data; DS already points at DGROUP when
-# asm_main runs (set by the c0s startup code) — asm must not touch DS/SS.
-# cdecl: the CALLER cleans the stack (add sp, 2*near-args).
+# NASM DOS .COM model — flat binary, single 64K segment.
+# `-f bin` with `org 0x100` produces a COM file the OS loads at PSP+0x100;
+# no linker, no relocation, no startup object.
+# Interrupt 0x21 handles I/O directly (AH=0x09 prints a '$'-terminated
+# string), so there is no C runtime and no ABI to speak of.
 id = "dos"
 display_name = "Nasm DOS com"
 config_version = "1.0.0"
@@ -9,19 +10,20 @@ toolchain = "nasm"
 
 [abi]
 pointer_width = 16
-return_instruction = "ret"
+return_instruction = "int 0x21"
 extern_call_instruction = "call near"
 stack_cleanup_unit = 2
-notes = "近代码近数据；DS 已由 c0s 指向 DGROUP，勿改 DS/SS；cdecl 调用方清栈"
+notes = "COM 格式：单一 64K 段，org 0x100；无链接器、无 C 运行时；用 INT 0x21 直接调 DOS"
 
 [sources]
 asm_sources = ["dos/template/main.asm"]
 
 [build]
 obj_dir = "build"
-output = "out/{project_name}.exe"
+output = "out/{project_name}.com"
 log = "build/build.log"
 timeout_seconds = 60
 
 [build.phases]
-assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{output}"]]
+assemble = [["nasm", "-f", "bin", "{#asm_sources}", "-o", "{output}"]]
+run = [["ntvdm32", "-c", "{output}"]]
