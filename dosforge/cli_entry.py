@@ -19,19 +19,19 @@ from dosforge.migrate import migrate_model, migrate_toolchain, upgrade_model_con
 from dosforge.writer import set_project_field
 
 
-def _kit_root_from(cfg_data: dict, root: Path, override: str | None = None) -> Path:
-    # 命令行 --kit-root 优先（全局参数，覆盖项目冻结值与默认解析链）
+def _sdk_dir_from(cfg_data: dict, root: Path, override: str | None = None) -> Path:
+    # 命令行 --sdk 优先（全局参数，覆盖项目冻结值与默认解析链）
     if override:
         p = Path(override)
         return p.resolve() if p.is_absolute() else (root / override).resolve()
-    explicit = cfg_data.get("kit_root")
+    explicit = cfg_data.get("sdk_dir")
     if explicit:
         explicit_path = Path(str(explicit))
         if explicit_path.is_absolute():
             return explicit_path.resolve()
         return (root / str(explicit)).resolve()
-    from dosforge.config import default_kit_root
-    return default_kit_root()
+    from dosforge.config import default_sdk_dir
+    return default_sdk_dir()
 
 
 def _print_error(exc: CrodevError, as_json: bool) -> None:
@@ -45,20 +45,20 @@ def _print_error(exc: CrodevError, as_json: bool) -> None:
 
 
 def _default_or_frozen(root: Path) -> Path:
-    """kit_root resolution for out-of-project commands (list-*): the project's
-    frozen kit_root when cwd is a project, else the sdk/ default."""
-    from dosforge.config import default_kit_root
+    """sdk_dir resolution for out-of-project commands (list-*): the project's
+    frozen sdk_dir when cwd is a project, else the sdk/ default."""
+    from dosforge.config import default_sdk_dir
     cfg_file = root / "dosforge.toml"
     if cfg_file.is_file():
         import tomllib
         try:
             with open(cfg_file, "rb") as f:
                 data = tomllib.load(f)
-            if data.get("kit_root"):
-                return _kit_root_from(data, root)
+            if data.get("sdk_dir"):
+                return _sdk_dir_from(data, root)
         except Exception:
             pass
-    return default_kit_root()
+    return default_sdk_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,11 +67,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dryrun", action="store_true",
                         help="print the commands that WOULD run, execute "
                              "nothing (supported by run)")
-    # --kit-root 是全局参数（user directive）：SDK 根目录，覆盖项目冻结值
+    # --sdk 是全局参数（user directive）：SDK 根目录，覆盖项目冻结值
     # 与默认解析链（user sdk -> 包内兜底）。对所有命令生效，体现在 --help。
-    parser.add_argument("--kit-root", default=None,
+    parser.add_argument("--sdk", dest="sdk", default=None,
                         help="SDK root directory. Overrides the project's frozen "
-                             "kit_root and the default resolution chain "
+                             "sdk_dir and the default resolution chain "
                              "(user sdk dir -> bundled sdk). Applies to all commands.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -123,14 +123,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "init":
-            run_init(args.dir, kit_root=args.kit_root, toolchain=args.toolchain, model=args.model)  # None -> sdk default
+            run_init(args.dir, sdk_dir=args.sdk, toolchain=args.toolchain, model=args.model)  # None -> sdk default
             print(f"initialized project in {args.dir}")
             return 0
 
         if args.command in ("list-toolchains", "list-models"):
             from dosforge.cli import run_list_json
-            kit = args.kit_root or _default_or_frozen(root)
-            print(run_list_json(args.command, kit_root=kit,
+            sdk = args.sdk or _default_or_frozen(root)
+            print(run_list_json(args.command, sdk_dir=sdk,
                                 toolchain=getattr(args, "toolchain", None)))
             return 0
 
@@ -138,35 +138,35 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "resolve":
             from dosforge.cli import run_resolve
-            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
-            print(run_resolve(root, kit_root=kit_root))
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
+            print(run_resolve(root, sdk_dir=sdk_dir))
             return 0
 
         if args.command == "export":
             from dosforge.cli import run_export
-            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
-            run_export(root, args.file, kit_root=kit_root, force=args.force)
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
+            run_export(root, args.file, sdk_dir=sdk_dir, force=args.force)
             return 0
 
         if args.command == "build":
-            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
-            result = run_build(root, kit_root=kit_root)
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
+            result = run_build(root, sdk_dir=sdk_dir)
             if args.json:
                 print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
             return 0
 
         if args.command == "run":
-            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
             if getattr(args, "target", None):
                 from dosforge.cli import run_target
                 run_target(root, args.target[0], list(args.target[1:]),
-                           kit_root=kit_root, dryrun=args.dryrun)
+                           sdk_dir=sdk_dir, dryrun=args.dryrun)
                 return 0
             if args.dryrun:
                 from dosforge.cli import run_dryrun
-                run_dryrun(root, kit_root=kit_root)
+                run_dryrun(root, sdk_dir=sdk_dir)
                 return 0
-            result = run_command(root, kit_root=kit_root)
+            result = run_command(root, sdk_dir=sdk_dir)
             if args.json:
                 print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
             else:
@@ -181,8 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify":
-            kit_root = _kit_root_from(cfg_data, root, args.kit_root)
-            problems = run_verify(root, kit_root=kit_root)
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
+            problems = run_verify(root, sdk_dir=sdk_dir)
             if args.json:
                 print(json.dumps({"ok": not problems, "problems": problems}, ensure_ascii=False))
             else:
@@ -191,19 +191,19 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if not problems else 1
 
         if args.command == "upgrade-model-config":
-            upgrade_model_config(root, kit_root=_kit_root_from(cfg_data, root, args.kit_root))
+            upgrade_model_config(root, sdk_dir=_sdk_dir_from(cfg_data, root, args.sdk))
             print("model configuration re-expanded and hashes refreshed")
             return 0
 
         if args.command == "migrate-model":
-            kit = _kit_root_from(cfg_data, root, args.kit_root)
-            checklist = migrate_model(root, kit_root=kit, to_model=args.to)
+            sdk = _sdk_dir_from(cfg_data, root, args.sdk)
+            checklist = migrate_model(root, sdk_dir=sdk, to_model=args.to)
             print(checklist)
             return 0
 
         if args.command == "migrate-toolchain":
-            kit = _kit_root_from(cfg_data, root, args.kit_root)
-            checklist = migrate_toolchain(root, kit_root=kit, to_toolchain=args.to)
+            sdk = _sdk_dir_from(cfg_data, root, args.sdk)
+            checklist = migrate_toolchain(root, sdk_dir=sdk, to_toolchain=args.to)
             print(checklist)
             return 0
 

@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 
 from dosforge.builder import run_build
-from dosforge.config import default_kit_root, load_project, load_toolchain
+from dosforge.config import default_sdk_dir, load_project, load_toolchain
 from dosforge.errors import CrodevError
 
 
@@ -94,7 +94,7 @@ def _toml_table(name: str, data: dict, lines_out: list[str]) -> None:
     lines_out.append("")
 
 
-def run_resolve(root: Path | str, *, kit_root: Path | str | None = None) -> str:
+def run_resolve(root: Path | str, *, sdk_dir: Path | str | None = None) -> str:
     """Resolve the project configuration to its FINAL form (user
     directive): every definition and phase command fully evaluated at
     load time. Returns the resolved config as TOML text — written back
@@ -103,7 +103,7 @@ def run_resolve(root: Path | str, *, kit_root: Path | str | None = None) -> str:
     """
     from dosforge.builder import resolve_config
     root = Path(root)
-    cfg_data, define_map, resolved_phases = resolve_config(root, kit_root)
+    cfg_data, define_map, resolved_phases = resolve_config(root, sdk_dir)
 
     from dosforge.phase import evaluate as _eval
     out: list[str] = []
@@ -167,7 +167,7 @@ def run_resolve(root: Path | str, *, kit_root: Path | str | None = None) -> str:
 
 
 def run_export(root: Path | str, dest: str, *,
-               kit_root: Path | str | None = None,
+               sdk_dir: Path | str | None = None,
                force: bool = False) -> Path:
     """`crodev export <file>`: write the FULLY EXPANDED config (the
     load-time evaluation result — every {ref} and macro final) to a new
@@ -188,7 +188,7 @@ def run_export(root: Path | str, dest: str, *,
             "CFG", 15, f"export destination already exists: {dest_path.name}",
             file=str(dest_path),
             hint="choose another name, or pass --force to overwrite")
-    text = run_resolve(root, kit_root=kit_root)
+    text = run_resolve(root, sdk_dir=sdk_dir)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     dest_path.write_text(text, encoding="utf-8", newline="\n")
 
@@ -208,7 +208,7 @@ def run_export(root: Path | str, dest: str, *,
     return dest_path
 
 
-def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[str]:
+def run_verify(root: Path | str, *, sdk_dir: Path | str | None = None) -> list[str]:
     """Run §11 checks without building; return human-readable problems."""
     root = Path(root)
     problems: list[str] = []
@@ -218,10 +218,10 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
     except CrodevError as exc:
         return [str(exc)]
 
-    if kit_root is None:
-        kit_root = cfg.data.get("kit_root") or default_kit_root()
-    kr = Path(kit_root)
-    kit_root = kr.resolve() if kr.is_absolute() else (root / kr).resolve()
+    if sdk_dir is None:
+        sdk_dir = cfg.data.get("sdk_dir") or default_sdk_dir()
+    kr = Path(sdk_dir)
+    sdk_dir = kr.resolve() if kr.is_absolute() else (root / kr).resolve()
 
     # reuse the builder's early chain by re-importing its internals lightly:
     # full re-implementation here would drift, so run the same steps and
@@ -231,8 +231,8 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
     from dosforge.template import check_model_marker
 
     try:
-        toolchain = load_toolchain(kit_root, cfg.toolchain_id)
-        model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
+        toolchain = load_toolchain(sdk_dir, cfg.toolchain_id)
+        model = load_model(sdk_dir, cfg.toolchain_id, cfg.model_id)
     except CrodevError as exc:
         problems.append(str(exc))
         return problems
@@ -243,7 +243,7 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
     if isinstance(template, dict) and template.get("path"):
         try:
             from dosforge.config import resolve_sdk_dir as _rsd
-            check_model_marker(_rsd(kit_root) / template["path"],
+            check_model_marker(_rsd(sdk_dir) / template["path"],
                                template.get("model_marker", ""))
         except CrodevError as exc:
             problems.append(str(exc))
@@ -252,7 +252,7 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
     try:
         from dosforge.builder import _check_tools_available
         from dosforge.config import resolve_sdk_dir as _rsd2
-        _check_tools_available(root, _rsd2(kit_root),
+        _check_tools_available(root, _rsd2(sdk_dir),
                                cfg.data.get("toolchain", {}).get("tools", {}))
     except CrodevError as exc:
         problems.append(str(exc))
@@ -271,11 +271,11 @@ def run_verify(root: Path | str, *, kit_root: Path | str | None = None) -> list[
     return problems
 
 
-def list_toolchain_ids(kit_root: Path | str | None) -> list[str]:
+def list_toolchain_ids(sdk_dir: Path | str | None) -> list[str]:
     """Discover toolchains: subdirectories of toolchains/ with a
-    toolchain.toml inside (§5.1 layout). kit_root None -> sdk default."""
+    toolchain.toml inside (§5.1 layout). sdk_dir None -> sdk default."""
     from dosforge.config import resolve_sdk_dir
-    base = resolve_sdk_dir(Path(kit_root) if kit_root else default_kit_root()) / "toolchains"
+    base = resolve_sdk_dir(Path(sdk_dir) if sdk_dir else default_sdk_dir()) / "toolchains"
     if not base.is_dir():
         raise CrodevError("CFG", 5, f"toolchains directory not found: {base}",
                           file=str(base),
@@ -283,11 +283,11 @@ def list_toolchain_ids(kit_root: Path | str | None) -> list[str]:
     return sorted(d.name for d in base.iterdir() if d.is_dir() and (d / "toolchain.toml").is_file())
 
 
-def list_model_ids(kit_root: Path | str | None, toolchain: str) -> list[str]:
+def list_model_ids(sdk_dir: Path | str | None, toolchain: str) -> list[str]:
     """Discover models of one toolchain: *.toml files under its models_dir
     (from the toolchain's [model_discovery].models_dir, §9.1)."""
     from dosforge.config import resolve_sdk_dir
-    effective_root = Path(kit_root) if kit_root else default_kit_root()
+    effective_root = Path(sdk_dir) if sdk_dir else default_sdk_dir()
     tc = load_toolchain(effective_root, toolchain)  # CFG-005 unknown
     models_rel = tc.get("model_discovery", {}).get("models_dir",
                                                    f"toolchains/{toolchain}/models")
@@ -302,7 +302,7 @@ def list_model_ids(kit_root: Path | str | None, toolchain: str) -> list[str]:
 def run_list_json(
     command: str,
     *,
-    kit_root: Path | str | None = None,
+    sdk_dir: Path | str | None = None,
     toolchain: str | None = None,
 ) -> str:
     """--json output for discovery commands (§10 all-commands-scriptable, T-11).
@@ -313,13 +313,13 @@ def run_list_json(
     """
     try:
         if command == "list-toolchains":
-            payload = {"ok": True, "toolchains": list_toolchain_ids(kit_root)}
+            payload = {"ok": True, "toolchains": list_toolchain_ids(sdk_dir)}
         elif command == "list-models":
             if not toolchain:
                 raise CrodevError("CFG", 13, "list-models requires --toolchain <id>",
                                   file="crodev.toml",
                                   hint="run 'crodev list-toolchains' to see available ids")
-            payload = {"ok": True, "models": list_model_ids(kit_root, toolchain)}
+            payload = {"ok": True, "models": list_model_ids(sdk_dir, toolchain)}
         else:
             raise CrodevError("CFG", 14, f"unknown discovery command: {command!r}",
                               hint="use list-toolchains or list-models")
@@ -331,11 +331,11 @@ def run_list_json(
     return json.dumps(payload, ensure_ascii=False)
 
 
-def run_dryrun(root: Path | str, *, kit_root: Path | str | None = None) -> None:
+def run_dryrun(root: Path | str, *, sdk_dir: Path | str | None = None) -> None:
     """`crodev --dryrun run`: print every phase command the build WOULD
     run (preprocess output — final text), execute nothing."""
     from dosforge.builder import load_expanded
-    lx = load_expanded(root, kit_root)
+    lx = load_expanded(root, sdk_dir)
     print("dryrun: nothing executed. Phases that WOULD run:")
     for name, cmds in lx["phases"].items():
         print(f"  [{name}]")
@@ -344,7 +344,7 @@ def run_dryrun(root: Path | str, *, kit_root: Path | str | None = None) -> None:
 
 
 def run_target(root: Path | str, target: str, rest: list[str], *,
-               kit_root: Path | str | None = None,
+               sdk_dir: Path | str | None = None,
                dryrun: bool = False) -> None:
     """`crodev run <target> [args...]` — run ONE tool or ONE phase.
 
@@ -363,13 +363,13 @@ def run_target(root: Path | str, target: str, rest: list[str], *,
     """
     from dosforge.builder import (_run_phase, _resolve, _resolve_tool_path,
                                 load_expanded)
-    from dosforge.config import default_kit_root as _dkr
+    from dosforge.config import default_sdk_dir as _dkr
     from dosforge.sentinel import SentinelSet, judge_sentinels
     from dosforge.phase import evaluate as _evaluate
     from dosforge.errors import CrodevError
 
     root = Path(root)
-    lx = load_expanded(root, kit_root)
+    lx = load_expanded(root, sdk_dir)
     cfg = lx["cfg"]
     mapping = lx["mapping"]
     define_map = lx["define_map"]
@@ -377,8 +377,8 @@ def run_target(root: Path | str, target: str, rest: list[str], *,
     model = lx["model"]
     sdk_dir = lx["sdk_dir"]
 
-    if kit_root is None:
-        kit_root = _resolve(root, cfg.data.get("kit_root") or _dkr())
+    if sdk_dir is None:
+        sdk_dir = _resolve(root, cfg.data.get("sdk_dir") or _dkr())
 
     cfg_data = lx["cfg_data"]
     build_dir = _resolve(root, str(mapping.get("obj_dir", "build")))
@@ -428,7 +428,7 @@ def run_target(root: Path | str, target: str, rest: list[str], *,
         _run_phase(root=root, phase_name=phase_name, rendered=rendered,
                    dryrun=dryrun,
                    tools=tools_tbl, build_dir=build_dir, log_rel=log_rel,
-                   sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+                   sentinels=sentinels, timeout=timeout, sdk_dir=sdk_dir,
                    is_dos_phase=is_dos, tc_id=cfg.toolchain_id,
                    tool_types=tool_types,
                    tool_tables={k: v for k, v in tools_tbl.items()
@@ -492,7 +492,7 @@ def run_target(root: Path | str, target: str, rest: list[str], *,
                dryrun=dryrun,
                direct_argv=(tool_type == "dos"),
                tools=tools_tbl, build_dir=build_dir, log_rel=log_rel,
-               sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+               sentinels=sentinels, timeout=timeout, sdk_dir=sdk_dir,
                is_dos_phase=is_dos, tc_id=cfg.toolchain_id,
                passthrough=True,
                tool_types=tool_types,
@@ -501,14 +501,14 @@ def run_target(root: Path | str, target: str, rest: list[str], *,
                define_map=define_map)
 
 
-def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict:
+def run_command(root: Path | str, *, sdk_dir: Path | str | None = None) -> dict:
     """`crodev run`: build, then execute the frozen run phase if present.
 
     With no run phase in [model.phases], run == build. Returns the build
     result dict ({"ok": True, "phases": [...], ...}).
     """
     root = Path(root)
-    result = run_build(root, kit_root=kit_root)
+    result = run_build(root, sdk_dir=sdk_dir)
 
     cfg = load_project(root)
     phases = cfg.data.get("model", {}).get("phases", {})
@@ -518,9 +518,9 @@ def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict
         from dosforge.config import load_model
         from dosforge.sentinel import SentinelSet, judge_sentinels
 
-        if kit_root is None:
-            kit_root = _resolve(root, cfg.data.get("kit_root") or default_kit_root())
-        model = load_model(kit_root, cfg.toolchain_id, cfg.model_id)
+        if sdk_dir is None:
+            sdk_dir = _resolve(root, cfg.data.get("sdk_dir") or default_sdk_dir())
+        model = load_model(sdk_dir, cfg.toolchain_id, cfg.model_id)
         tools = _nested(cfg.data, "toolchain", "tools")
         mapping = _build_mapping(cfg, model)
         build_dir = _resolve(root, cfg.data["build"]["obj"]).parent
@@ -542,7 +542,7 @@ def run_command(root: Path | str, *, kit_root: Path | str | None = None) -> dict
         from dosforge.config import resolve_sdk_dir as _rsd3
         _run_phase(root=root, phase_name="run", rendered=rendered, tools=tools,
                    build_dir=build_dir, log_rel=log_rel, sentinels=sentinels,
-                   timeout=timeout, sdk_dir=kit_root,
+                   timeout=timeout, sdk_dir=sdk_dir,
                    is_dos_phase=_phase_is_dos(run_cmds, tools))
         verdict = judge_sentinels(sentinels, log_path=root / log_rel)
         if not verdict.success:

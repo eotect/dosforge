@@ -1,12 +1,13 @@
 """dosforge init (contract §10, §4.4, §5.2).
 
-Creates a user project skeleton from a kit:
+Creates a user project skeleton from the sdk:
   - crodev.toml = deep merge of toolchain.toml ∪ model.toml
     (same-name keys: model WINS), copied verbatim EXCEPT a small
-    exclusion table of kit-internal metadata; identity sections
+    exclusion table of sdk-internal metadata; identity sections
     ([toolchain]/[model]) plus generation-time values
-    (schema_version / kit_root / project.name)
-  - copies the files listed in [sources] from the kit into the project
+    (schema_version / project.name). sdk_dir is NOT written — it is a
+    CLI concern (--sdk) and may be set by the user in the toml.
+  - copies the files listed in [sources] from the sdk into the project
     (flat, basename only) and REWRITES the [sources] lists to the
     project-local names — the copied file IS what the build consumes
   - .crodev/{backups,migrations}/
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from dosforge.config import (
     bundled_sdk_dir,
-    default_kit_root,
+    default_sdk_dir,
     load_model,
     load_toolchain,
     resolve_model_path,
@@ -30,14 +31,14 @@ from dosforge.config import (
 from dosforge.errors import CrodevError
 from dosforge.writer import write_project
 
-# kit-INTERNAL metadata: schema-enforced kit structure or identity
+# sdk-INTERNAL metadata: schema-enforced sdk structure or identity
 # scalars that do not belong in a project crodev.toml. Everything else
 # in the merged configs (path/tools/sources/build/any future section)
 # is copied verbatim into the project — zero special-casing per section.
-KIT_INTERNAL_KEYS = (
+SDK_INTERNAL_KEYS = (
     # identity scalars (regrouped into [toolchain]/[model] below)
     "id", "display_name", "config_version", "toolchain",
-    # kit-internal sections (schema-required in the kit files, not the project)
+    # sdk-internal sections (schema-required in the sdk files, not the project)
     "abi", "template", "assets", "phase_overrides",
     "model_discovery", "skeleton",
     # legacy top-level phases (the project layout uses [build.phases])
@@ -48,28 +49,28 @@ KIT_INTERNAL_KEYS = (
 def run_init(
     project_dir: Path | str,
     *,
-    kit_root: Path | str | None = None,
+    sdk_dir: Path | str | None = None,
     toolchain: str,
     model: str,
 ) -> Path:
     project_dir = Path(project_dir).resolve()  # "." -> cwd with its real name
     # §5.1 default: the sdk/ directory next to crodev.py
-    kit_root = Path(kit_root) if kit_root is not None else default_kit_root()
+    sdk_dir = Path(sdk_dir) if sdk_dir is not None else default_sdk_dir()
 
     if (project_dir / "crodev.toml").is_file():
         raise CrodevError("CFG", 11, f"project already initialized: {project_dir}",
                           file=str(project_dir / "crodev.toml"),
                           hint="use 'crodev migrate-model/migrate-toolchain' to change configuration")
 
-    tc = load_toolchain(kit_root, toolchain)   # CFG-005 on unknown
-    m = load_model(kit_root, toolchain, model)  # CFG-005/006 on unknown/mismatch
+    tc = load_toolchain(sdk_dir, toolchain)   # CFG-005 on unknown
+    m = load_model(sdk_dir, toolchain, model)  # CFG-005/006 on unknown/mismatch
 
-    sdk_dir = resolve_sdk_dir(kit_root)
+    sdk_dir = resolve_sdk_dir(sdk_dir)
 
     project_dir.mkdir(parents=True, exist_ok=True)
 
     # SIMPLE DEEP MERGE: toolchain.toml ∪ model.toml — model WINS on
-    # same-name keys (model > toolchain). No transforms: what the kit
+    # same-name keys (model > toolchain). No transforms: what the sdk
     # defines is what the user gets.
     def _deep_merge(base: dict, override: dict) -> dict:
         out = dict(base)
@@ -84,7 +85,8 @@ def run_init(
 
     data = {
         "schema_version": "2.0",
-        "kit_root": kit_root.resolve().as_posix(),
+        # 不写 sdk_dir：sdk_dir 由命令行 --sdk 随时切换，写死进
+        # crodev.toml 反而干扰。用户想固定可在 toml 里自行加该键。
         "project": {
             "name": project_dir.name,
             "description": "",
@@ -99,15 +101,20 @@ def run_init(
             "config_version": tc.get("config_version", "1.0.0"),
         },
         "model": {k: v for k, v in m.items() if isinstance(v, str)
-                  and k != "toolchain"},  # kit-internal back-reference
+                  and k != "toolchain"},  # sdk-internal back-reference
     }
-    # everything not kit-internal goes verbatim into the project toml —
-    # ordered: [path] [tools] [sources] then the rest, [build] LAST
-    for key in ("path", "tools", "sources"):
+    # everything not sdk-internal goes verbatim into the project toml —
+    # ordered: [path] [tools] [sources] [defines]/[library]/[assets]
+    # then the rest, [build] LAST. The de-prefixed definition sections
+    # MUST precede [build]: [build.phases] references {c_cmd}/{link_files}
+    # and load-time evaluation is single-pass in file order (a forward
+    # reference would keep the {name} literal).
+    for key in ("path", "tools", "sources",
+                "defines", "library", "assets"):
         if key in merged:
             data[key] = merged[key]
     for key, value in merged.items():
-        if key in KIT_INTERNAL_KEYS or key in data:
+        if key in SDK_INTERNAL_KEYS or key in data:
             continue
         data[key] = value
     # [build] always LAST (user directive)
@@ -115,7 +122,7 @@ def run_init(
         data["build"] = merged["build"]
 
     # [sources]: copy manifest → build manifest. Copy each listed file
-    # from the kit (flat, basename) into the project, then rewrite the
+    # from the sdk (flat, basename) into the project, then rewrite the
     # lists to the project-local names the build will reference.
     if isinstance(data.get("sources"), dict):
         data["sources"] = _copy_sources(
@@ -124,8 +131,8 @@ def run_init(
     write_project(project_dir, data, backup=False)  # new file, nothing to back up
 
     # 打印实际生效的定义路径（用户指令：init 时输出 toolchain/model 定义来源）
-    tc_path = resolve_toolchain_path(kit_root, toolchain)
-    model_path = resolve_model_path(kit_root, toolchain, model)
+    tc_path = resolve_toolchain_path(sdk_dir, toolchain)
+    model_path = resolve_model_path(sdk_dir, toolchain, model)
     print(f"toolchain 定义: {tc_path}")
     print(f"model 定义:     {model_path}")
 
@@ -149,23 +156,23 @@ def run_init(
 
 def _copy_sources(project_dir: Path, tc: dict, sdk_dir: Path,
                   sources: dict) -> dict:
-    """Copy [sources]-listed files from the kit into the project (flat,
+    """Copy [sources]-listed files from the sdk into the project (flat,
     basename only) and return the REWRITTEN sources table pointing at
     the project-local names (the build manifest).
 
-    sources: {group_name: [kit-relative file, ...], ...} — kit paths are
-    resolved against the toolchain's kit directory. Entries that name a
-    file that exists in the kit are copied + rewritten to the basename;
-    entries that already name a project-local file (no kit copy) pass
+    sources: {group_name: [sdk-relative file, ...], ...} — sdk paths are
+    resolved against the toolchain's sdk directory. Entries that name a
+    file that exists in the sdk are copied + rewritten to the basename;
+    entries that already name a project-local file (no sdk copy) pass
     through unchanged. Empty [sources] copies nothing.
     """
     tc_dir = sdk_dir / "toolchains" / tc["id"]
     # bundled sdk fallback (user directive): definitions may live in the
-    # package even when kit_root points at a user sdk — source files
+    # package even when sdk_dir points at a user sdk — source files
     # follow the same two-level lookup as toolchain/model definitions.
     bundled_tc_dir = bundled_sdk_dir() / "toolchains" / tc["id"]
 
-    def _kit_src(rel_path: str) -> Path:
+    def _sdk_src(rel_path: str) -> Path:
         primary = tc_dir / rel_path
         if primary.is_file():
             return primary
@@ -179,12 +186,12 @@ def _copy_sources(project_dir: Path, tc: dict, sdk_dir: Path,
         new_list: list = []
         for rel_path in file_list:
             name = Path(str(rel_path)).name
-            src = _kit_src(str(rel_path))
+            src = _sdk_src(str(rel_path))
             if src.is_file():
                 shutil.copy2(src, project_dir / name)
                 new_list.append(name)
             else:
-                # not a kit file (or already project-local): keep as-is
+                # not a sdk file (or already project-local): keep as-is
                 new_list.append(rel_path)
         rewritten[group_name] = new_list
     return rewritten

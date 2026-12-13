@@ -1,6 +1,6 @@
 """Tests for the dosforge CLI entry point (§10 argv surface).
 
-Exercises the real argparse dispatch end-to-end against the mock kit:
+Exercises the real argparse dispatch end-to-end against the mock sdk:
 init/build/verify/list/set, --json output, and error exit codes.
 """
 from __future__ import annotations

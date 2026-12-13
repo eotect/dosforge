@@ -4,51 +4,72 @@
 # (§1.2), paths defined in [tools] (sdk-root-relative).
 #
 # 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/
-# $DOSPATH）—— 见 tc201/toolchain.toml 头部说明。
+# $DOSPATH）。
 #
-# [phases] 是 init 播种新项目 crodev.toml 的种子（init 后用户全权）。
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（sdk 根；= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+#
+# [build.phases] 是 init 播种新项目 crodev.toml 的种子（init 后
+# 用户全权，可自由改写）。
 
 id = "masm"
 display_name = "Microsoft MASM"
 config_version = "2.0.0"
 
 [tools]
-ml_dir = "tools/masm"
-dosbox_dir = "tools/dosbox-x"
+# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
+# builder 内建）。标量键同时是普通定义。
+sdk_drive = "d"
+work_drive = "c"
+dos_sdk_dir = "{sdk_drive}:"
+ml_dir = "{dos_sdk_dir}/masm"
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
 
 [tools.ml]
-path = "{ml_dir}/ml.exe"
+path = "{sdk_tools_dir}/masm/ml.exe"
 type = "windows"
 
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_tools}",
-        "-c", "mount {work_drive} {work_dir}",
+args = ["-c", "mount {sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {work_drive} {project_dir}",
         "-c", "{work_drive}:"]
 
 [tools.link16]
 path = "{ml_dir}/link16.exe"
 type = "dos"
 
-[phases]
-order = ["assemble", "link"]
+[sources]
+asm_sources = []
 
-# assemble：host 跑 ml；{#asm_sources} 每源一条命令（装载期展开）
-[phases.assemble]
-commands = [
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
+link_files = "{start_obj}+{asm_objects},{output},,{runtime_lib}"
+
+[build.phases]
+assemble = [
   ["ml", "/c", "/Cp", "{#asm_sources}", "/Fo{obj_dir}/{item_stem}.obj"],
 ]
-
-# link：write_file 写 rsp（$DOSPATH 显式转 DOS 形态）+ link16 @rsp
-[phases.link]
-commands = [
+link = [
   ["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"],
   ["dosbox", "-c", "{link16} @{obj_dir}/link{xxx}.rsp"],
 ]
-
-[defines]
-link_files = "{start_obj}+{+asm_objects},{output},{map}, {runtime_lib}"
 
 [model_discovery]
 models_dir = "toolchains/masm/models"

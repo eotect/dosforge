@@ -11,6 +11,12 @@
 #            列表变换：join + 前缀 + 正则替换（尾参可省）
 #   $DOSPATH(text)  斜杠转 DOS 形态
 #
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（kit 根；= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+#
 # [build.phases] 是 init 播种新项目 crodev.toml 的种子（init 后
 # 用户全权，可自由改写）。多源扩展示范（nasmtc2 场景）：
 #   [sources]
@@ -33,7 +39,7 @@ dos_work_drive = "c"
 require_ascii = false
 require_short = false
 forbid_spaces = false
-root = "{sdk_path}"
+root = "{sdk_dir}"
 
 [path.dos]
 require_ascii = true
@@ -44,8 +50,8 @@ root = "{dos_sdk_drive}:\\"
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
 # builder 内建）。标量键同时是普通定义（dosbox_dir 等可被引用）。
-dosbox_dir = "{sdk_tools}/dosbox-x"
-nasm_dir = "{sdk_tools}/nasm"
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
 tcc_dir = "{dos_sdk_path}/tc201"
 
 [tools.nasm]
@@ -57,7 +63,7 @@ path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
 # 挂载是数据（用户指令）：args 模板即挂载方式。D: = sdk/tools（工具目录，
 # 不是 sdk 根）；C: = 项目根（mount .）
-args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
         "-c", "mount {dos_work_drive} .",
         "-c", "{dos_work_drive}:"]
 
@@ -83,9 +89,10 @@ ok = "build.ok"
 err = "build.err"
 exitcode = "exitcode.txt"
 
-[defines]
-# 命令模板与列表变换（c_flags 默认值 = small；model 的 [defines]
-# 同名覆盖值——合并后位置不变，仍先于 c_cmd 求值）
+# 定义段：全部放 [build.defines]——它在 [build] 标量（obj_dir/output/log）
+# 之后收集，模板可以引用它们。c_flags 默认值 = small；model 的
+# [defines] 同名覆盖值（合并后位置不变，仍先于 c_cmd 求值）。
+[build.defines]
 asm_cmd = "{nasm} -f obj"
 c_flags = "-ms"
 c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"

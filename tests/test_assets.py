@@ -8,29 +8,8 @@ from __future__ import annotations
 
 import hashlib
 
-import pytest
-
 from dosforge.assets import sha256_file, verify_assets
 from dosforge.errors import CrodevError
-
-
-def write_asset(root, rel: str, content: bytes) -> str:
-    p = root / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(content)
-    return "sha256:" + hashlib.sha256(content).hexdigest()
-
-
-@pytest.fixture()
-def kit(tmp_path):
-    h1 = write_asset(tmp_path, "sdk/mock/lib/start.obj", b"\x00START-OBJ\x00")
-    h2 = write_asset(tmp_path, "sdk/mock/lib/rt.lib", b"RUNTIME-LIB")
-    assets = {
-        "start_obj": "sdk/mock/lib/start.obj",
-        "runtime_lib": "sdk/mock/lib/rt.lib",
-        "hashes": {"start_obj": h1, "runtime_lib": h2},
-    }
-    return tmp_path, assets
 
 
 class TestSha256File:

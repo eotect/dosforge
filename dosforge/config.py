@@ -57,11 +57,11 @@ def user_sdk_dir() -> "Path":
     return base / "dosforge" / "sdk"
 
 
-def default_kit_root() -> "Path":
-    """§5.1 kit_root default: USER sdk if present, else the bundled sdk.
+def default_sdk_dir() -> "Path":
+    """§5.1 sdk_dir default: USER sdk if present, else the bundled sdk.
 
-    Precedence (single kit_root concept):
-      1. --kit-root CLI argument (handled by callers)
+    Precedence (single sdk_dir concept):
+      1. --sdk CLI argument (handled by callers)
       2. user sdk directory (user_sdk_dir), if it exists
       3. bundled in-package sdk (dosforge/sdk) — always exists
     """
@@ -71,13 +71,13 @@ def default_kit_root() -> "Path":
     return bundled_sdk_dir()
 
 
-def resolve_sdk_dir(kit_root: "Path | str") -> "Path":
-    """kit_root IS the sdk directory (user directive: single layout).
+def resolve_sdk_dir(sdk_dir: "Path | str") -> "Path":
+    """sdk_dir IS the sdk directory (user directive: single layout).
 
-    {kit_root} = {sdk_dir} — the same directory. No <root>/sdk inference.
+    No <root>/sdk inference: the sdk root IS the sdk directory.
     Idempotent.
     """
-    return Path(kit_root)
+    return Path(sdk_dir)
 
 
 def _fail(number: int, message: str, file: str = PROJECT_FILE, hint: str = "") -> CrodevError:
@@ -214,13 +214,13 @@ def load_project(root: Path | str) -> "ProjectConfig":
     return ProjectConfig(data, root)
 
 
-def resolve_toolchain_path(kit_root: Path | str, toolchain_id: str) -> "Path":
+def resolve_toolchain_path(sdk_dir: Path | str, toolchain_id: str) -> "Path":
     """Two-level lookup for toolchain.toml (user directive):
-      1. {kit_root}/toolchains/<id>/toolchain.toml
+      1. {sdk_dir}/toolchains/<id>/toolchain.toml
       2. bundled in-package sdk/toolchains/<id>/toolchain.toml (fallback)
     Returns the first existing path; caller raises CFG-005 listing both
     if neither exists."""
-    base = resolve_sdk_dir(Path(kit_root))
+    base = resolve_sdk_dir(Path(sdk_dir))
     primary = base / "toolchains" / toolchain_id / "toolchain.toml"
     if primary.is_file():
         return primary
@@ -228,13 +228,13 @@ def resolve_toolchain_path(kit_root: Path | str, toolchain_id: str) -> "Path":
     return bundled
 
 
-def resolve_model_path(kit_root: Path | str, toolchain_id: str,
+def resolve_model_path(sdk_dir: Path | str, toolchain_id: str,
                        model_id: str) -> "Path":
     """Two-level lookup for models/<id>.toml (user directive):
-      1. {kit_root}/toolchains/<tc>/models/<id>.toml
+      1. {sdk_dir}/toolchains/<tc>/models/<id>.toml
       2. bundled in-package fallback (same layout as toolchain)
     Returns the first existing path."""
-    base = resolve_sdk_dir(Path(kit_root))
+    base = resolve_sdk_dir(Path(sdk_dir))
     primary = base / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
     if primary.is_file():
         return primary
@@ -243,10 +243,10 @@ def resolve_model_path(kit_root: Path | str, toolchain_id: str,
     return bundled
 
 
-def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
+def load_toolchain(sdk_dir: Path | str, toolchain_id: str) -> dict[str, Any]:
     """Load sdk/toolchains/<id>/toolchain.toml (contract §7.1 input 2).
-    Two-level lookup: kit_root first, bundled sdk as fallback (§5.1)."""
-    path = resolve_toolchain_path(kit_root, toolchain_id)
+    Two-level lookup: sdk_dir first, bundled sdk as fallback (§5.1)."""
+    path = resolve_toolchain_path(sdk_dir, toolchain_id)
     if not path.is_file():
         bundled = bundled_sdk_dir() / "toolchains" / toolchain_id / "toolchain.toml"
         raise _fail(5, f"toolchain not found: {toolchain_id!r}",
@@ -262,10 +262,10 @@ def load_toolchain(kit_root: Path | str, toolchain_id: str) -> dict[str, Any]:
     return data
 
 
-def load_model(kit_root: Path | str, toolchain_id: str, model_id: str) -> dict[str, Any]:
+def load_model(sdk_dir: Path | str, toolchain_id: str, model_id: str) -> dict[str, Any]:
     """Load sdk/toolchains/<tc>/models/<id>.toml and check its toolchain link (§9.3).
-    Two-level lookup: kit_root first, bundled sdk as fallback (§5.1)."""
-    path = resolve_model_path(kit_root, toolchain_id, model_id)
+    Two-level lookup: sdk_dir first, bundled sdk as fallback (§5.1)."""
+    path = resolve_model_path(sdk_dir, toolchain_id, model_id)
     if not path.is_file():
         bundled = (bundled_sdk_dir() / "toolchains" / toolchain_id
                    / "models" / f"{model_id}.toml")
@@ -367,19 +367,19 @@ class ProjectConfig:
         return self.data.get(dotted, {})
 
 
-def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dict, dict, dict]:
-    """Seed a NEW-LAYOUT crodev.toml from a kit config pair (§4.2).
+def _freeze_expansion(sdk_dir: Path, toolchain: dict, model: dict) -> tuple[dict, dict, dict]:
+    """Seed a NEW-LAYOUT crodev.toml from a sdk config pair (§4.2).
 
     Returns (tools, assets_resolved, frozen_phases):
       tools   — the [tools] table verbatim (scalar definitions keep their
                 {references}; they resolve at the project's load time)
-      assets  — [model.assets] paths resolved to kit-root-absolute POSIX
+      assets  — [model.assets] paths resolved to sdk-root-absolute POSIX
       frozen  — [phases] commands verbatim (token arrays / strings, with
                 {placeholders} unresolved — the project evaluates them
                 at ITS load time; nothing is frozen to concrete paths
                 anymore, user directive)
     """
-    kit_root = Path(kit_root)
+    sdk_dir = Path(sdk_dir)
     tools = dict(toolchain.get("tools", {}))
     assets = {}
     for k, v in model.get("assets", {}).items():
@@ -387,7 +387,7 @@ def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dic
             continue
         # keep sdk-root RELATIVE (user directive: load-time evaluation
         # bakes values in — the build resolves sdk-relative paths to
-        # d:\ DOS form via the sdk check; baking kit-absolute paths
+        # d:\ DOS form via the sdk check; baking sdk-absolute paths
         # would freeze F:\ into RSP files)
         assets[k] = v
     frozen = {}
@@ -400,20 +400,20 @@ def _freeze_expansion(kit_root: Path, toolchain: dict, model: dict) -> tuple[dic
     return tools, assets, frozen
 
 
-def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
+def upgrade_model_config(root: Path | str, *, sdk_dir: Path | str) -> None:
     """Re-expand frozen fields from current SDK configs + refresh hashes (§4.4)."""
     root = Path(root)
-    kit_root = Path(kit_root)
+    sdk_dir = Path(sdk_dir)
 
     import tomllib
     with open(root / "crodev.toml", "rb") as f:
         data = tomllib.load(f)
 
-    tc = load_toolchain(kit_root, data["toolchain"]["id"])
-    m = load_model(kit_root, data["toolchain"]["id"], data["model"]["id"])
+    tc = load_toolchain(sdk_dir, data["toolchain"]["id"])
+    m = load_model(sdk_dir, data["toolchain"]["id"], data["model"]["id"])
 
     # freeze with current configs
-    tools, assets, frozen = _freeze_expansion(kit_root, tc, m)
+    tools, assets, frozen = _freeze_expansion(sdk_dir, tc, m)
 
     # refresh hashes for assets
     import hashlib
@@ -433,8 +433,8 @@ def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
     # update data. [model.phases] is USER-OWNED build composition (§4.3):
     # upgrade re-freezes tools/assets/hashes but never overwrites the
     # user's phase edits (same semantics as migrate.upgrade_model_config)
-    data["toolchain"]["config_hash"] = sha256_file(kit_root / "toolchains" / data["toolchain"]["id"] / "toolchain.toml")
-    data["model"]["config_hash"] = sha256_file(kit_root / "toolchains" / data["toolchain"]["id"] / "models" / f"{data['model']['id']}.toml")
+    data["toolchain"]["config_hash"] = sha256_file(sdk_dir / "toolchains" / data["toolchain"]["id"] / "toolchain.toml")
+    data["model"]["config_hash"] = sha256_file(sdk_dir / "toolchains" / data["toolchain"]["id"] / "models" / f"{data['model']['id']}.toml")
     data["toolchain"]["tools"] = tools
     data["model"]["assets"] = assets
     data["model"]["assets"]["hashes"] = asset_hashes

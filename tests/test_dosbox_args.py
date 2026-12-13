@@ -2,7 +2,7 @@
 [tools] extension; user directive: 应该支持自定义dosbox-x.exe启动参数).
 
 The chain (all config-driven, zero hardcode §15):
-  kit toolchain.toml [tools].dosbox_args
+  sdk toolchain.toml [tools].dosbox_args
     -> frozen into crodev.toml [toolchain.tools].dosbox_args (upgrade)
     -> builder splits it and passes run_dosbox(extra_args=...)
     -> build_dosbox_command inserts the options BEFORE the -c sequence.

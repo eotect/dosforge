@@ -24,10 +24,10 @@ from dosforge.errors import CrodevError
 from dosforge.writer import backup_project, write_project
 
 
-def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
+def upgrade_model_config(root: Path | str, *, sdk_dir: Path | str) -> None:
     """Re-expand frozen fields from current SDK configs + refresh hashes (§4.4)."""
     root = Path(root)
-    kit_root = Path(kit_root)
+    sdk_dir = Path(sdk_dir)
 
     import tomllib
     with open(root / "crodev.toml", "rb") as f:
@@ -35,18 +35,18 @@ def upgrade_model_config(root: Path | str, *, kit_root: Path | str) -> None:
 
     toolchain_id = data["toolchain"]["id"]
     model_id = data["model"]["id"]
-    tc = load_toolchain(kit_root, toolchain_id)
-    m = load_model(kit_root, toolchain_id, model_id)
+    tc = load_toolchain(sdk_dir, toolchain_id)
+    m = load_model(sdk_dir, toolchain_id, model_id)
 
-    tools, assets, frozen = _freeze_expansion(kit_root, tc, m)
-    sdk_dir = resolve_sdk_dir(kit_root)
+    tools, assets, frozen = _freeze_expansion(sdk_dir, tc, m)
+    sdk_dir = resolve_sdk_dir(sdk_dir)
     tc_path = sdk_dir / "toolchains" / toolchain_id / "toolchain.toml"
     m_path = sdk_dir / "toolchains" / toolchain_id / "models" / f"{model_id}.toml"
 
     def edit(d: dict) -> dict:
         # NEW layout (user directive): [tools] at top level, assets
         # flattened into [model]; no config_hash (user owns the toml
-        # after init — upgrade only refreshes kit-sourced fields)
+        # after init — upgrade only refreshes sdk-sourced fields)
         d["tools"] = tools
         d.setdefault("model", {})["start_obj"] = assets.get("start_obj", "")
         d["model"]["runtime_lib"] = assets.get("runtime_lib", "")
@@ -84,10 +84,10 @@ def _write_migration_record(root: Path, kind: str, from_id: str, to_id: str, che
     return rec
 
 
-def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> str:
+def migrate_model(root: Path | str, *, sdk_dir: Path | str, to_model: str) -> str:
     """Switch the frozen model (§10.2). Returns the checklist text."""
     root = Path(root)
-    kit_root = Path(kit_root)
+    sdk_dir = Path(sdk_dir)
 
     import tomllib
     with open(root / "crodev.toml", "rb") as f:
@@ -100,21 +100,21 @@ def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> s
                           file="crodev.toml [model].id",
                           hint="choose a different model or nothing to do")
 
-    tc = load_toolchain(kit_root, toolchain_id)
-    old_m = load_model(kit_root, toolchain_id, from_model)
-    new_m = load_model(kit_root, toolchain_id, to_model)  # CFG-005 unknown
+    tc = load_toolchain(sdk_dir, toolchain_id)
+    old_m = load_model(sdk_dir, toolchain_id, from_model)
+    new_m = load_model(sdk_dir, toolchain_id, to_model)  # CFG-005 unknown
 
     backup_project(root)
 
     # keep the old template as *.old (§10.2 骨架, 旧文件保留)
     template_rel = old_m["template"]["path"]
-    old_template = resolve_sdk_dir(kit_root) / template_rel
+    old_template = resolve_sdk_dir(sdk_dir) / template_rel
     project_template = root / "asm_main.asm"
     if project_template.is_file() and old_template.is_file():
         shutil.copy2(project_template, project_template.with_suffix(project_template.suffix + ".old"))
 
     # copy the new model's template as the working skeleton
-    new_template = resolve_sdk_dir(kit_root) / new_m["template"]["path"]
+    new_template = resolve_sdk_dir(sdk_dir) / new_m["template"]["path"]
     if new_template.is_file():
         shutil.copy2(new_template, project_template)
 
@@ -127,8 +127,8 @@ def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> s
            "  3. run 'crodev verify' then 'crodev build' to smoke-test"]
     )
 
-    tools, assets, frozen = _freeze_expansion(kit_root, tc, new_m)
-    sdk_dir = resolve_sdk_dir(kit_root)
+    tools, assets, frozen = _freeze_expansion(sdk_dir, tc, new_m)
+    sdk_dir = resolve_sdk_dir(sdk_dir)
     m_path = sdk_dir / "toolchains" / toolchain_id / "models" / f"{to_model}.toml"
 
     def edit(d: dict) -> dict:
@@ -145,10 +145,10 @@ def migrate_model(root: Path | str, *, kit_root: Path | str, to_model: str) -> s
     return checklist
 
 
-def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: str) -> str:
+def migrate_toolchain(root: Path | str, *, sdk_dir: Path | str, to_toolchain: str) -> str:
     """Switch the frozen toolchain (§10.2). Same honest-migration protocol."""
     root = Path(root)
-    kit_root = Path(kit_root)
+    sdk_dir = Path(sdk_dir)
 
     import tomllib
     with open(root / "crodev.toml", "rb") as f:
@@ -162,15 +162,15 @@ def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: s
                           hint="choose a different toolchain or nothing to do")
 
     # the new toolchain must expose the same model id (or migration stops here)
-    old_tc = load_toolchain(kit_root, from_toolchain)
-    old_m = load_model(kit_root, from_toolchain, model_id)
-    new_tc = load_toolchain(kit_root, to_toolchain)  # CFG-005 unknown
+    old_tc = load_toolchain(sdk_dir, from_toolchain)
+    old_m = load_model(sdk_dir, from_toolchain, model_id)
+    new_tc = load_toolchain(sdk_dir, to_toolchain)  # CFG-005 unknown
     try:
-        new_m = load_model(kit_root, to_toolchain, model_id)
+        new_m = load_model(sdk_dir, to_toolchain, model_id)
     except CrodevError:
         raise CrodevError("MIGRATE", 2,
                           f"toolchain {to_toolchain!r} has no model {model_id!r}",
-                          file=str(kit_root / "sdk" / "toolchains" / to_toolchain / "models"),
+                          file=str(sdk_dir / "sdk" / "toolchains" / to_toolchain / "models"),
                           hint="pick an existing model of the target toolchain with --model")
 
     backup_project(root)
@@ -178,7 +178,7 @@ def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: s
     project_template = root / "asm_main.asm"
     if project_template.is_file():
         shutil.copy2(project_template, project_template.with_suffix(project_template.suffix + ".old"))
-    new_template = resolve_sdk_dir(kit_root) / new_m["template"]["path"]
+    new_template = resolve_sdk_dir(sdk_dir) / new_m["template"]["path"]
     if new_template.is_file():
         shutil.copy2(new_template, project_template)
 
@@ -191,8 +191,8 @@ def migrate_toolchain(root: Path | str, *, kit_root: Path | str, to_toolchain: s
            "  3. 'crodev verify' + smoke build"]
     )
 
-    tools, assets, frozen = _freeze_expansion(kit_root, new_tc, new_m)
-    sdk_dir = resolve_sdk_dir(kit_root)
+    tools, assets, frozen = _freeze_expansion(sdk_dir, new_tc, new_m)
+    sdk_dir = resolve_sdk_dir(sdk_dir)
     tc_path = sdk_dir / "toolchains" / to_toolchain / "toolchain.toml"
     m_path = sdk_dir / "toolchains" / to_toolchain / "models" / f"{model_id}.toml"
 

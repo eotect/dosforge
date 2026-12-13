@@ -23,9 +23,9 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from dosforge.config import default_kit_root, load_model, load_toolchain  # noqa: E402
+from dosforge.config import default_sdk_dir, load_model, load_toolchain  # noqa: E402
 
-SDK = default_kit_root()
+SDK = default_sdk_dir()
 
 
 class TestSdkLayout:

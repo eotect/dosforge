@@ -18,48 +18,51 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from dosforge.config import default_kit_root, load_toolchain, load_model, merge_configs  # noqa: E402
+from dosforge.config import default_sdk_dir, load_toolchain, load_model, merge_configs  # noqa: E402
 from dosforge.init import run_init  # noqa: E402
 from dosforge.builder import run_build  # noqa: E402
 from dosforge.errors import CrodevError  # noqa: E402
 
-SDK = default_kit_root()
+SDK = default_sdk_dir()
 
 
 class TestCompilePhaseConfig:
-    def test_compile_phase_compiles_main_c_stub(self):
-        tc = load_toolchain(SDK, "tc201")
-        assert "compile" in tc["build"]["phases"]
-        compile_phase = tc["build"]["phases"]["compile"]
-        # NEW layout: commands = token arrays; the dosbox -c inner command
-        # compiles {c_sources} via {c_cmd} (tcc)
-        cmds = compile_phase
-        assert cmds, "compile phase must have a real command"
-        joined = " ".join(" ".join(c) if isinstance(c, list) else c
-                          for c in cmds)
-        assert "{c_cmd}" in joined and "{#c_sources}" in joined, (
-            "stub source comes from [sources].c_sources via {c_cmd}")
-        # tcc lives in the {c_cmd} definition (tools + defines)
-        defines = tc.get("defines", {})
-        assert "tcc" in defines.get("c_cmd", "").lower(), (
-            "stub is compiled with tcc")
+    """Behaviour, not layout: assert on the RESOLVED phases.
 
-    def test_compile_produces_main_s_obj_consumed_by_link(self):
-        """The compile phase produces per-source .obj files under {obj_dir};
-        the link phase consumes them via $BUILD-derived asm_objects/
-        c_objects in link_files (load-time evaluated)."""
-        tc = load_toolchain(SDK, "tc201")
+    The evaluator is the single source of truth for what a config means,
+    so these assertions hold no matter which section the definitions were
+    written in ([defines] / [build.defines] / any user-chosen layout)."""
+
+    def _resolved_phases(self, tmp_path, tc_id: str, model_id: str) -> dict:
+        """init a throwaway project, then resolve it through the real
+        load-time chain (section ordering + single-pass evaluation)."""
+        from dosforge.builder import resolve_config
+        proj = tmp_path / f"p_{tc_id}_{model_id}"
+        run_init(proj, toolchain=tc_id, model=model_id, sdk_dir=SDK)
+        _cfg, _dm, phases = resolve_config(proj, sdk_dir=SDK)
+        return phases
+
+    def test_compile_phase_compiles_main_c_stub(self, tmp_path):
+        phases = self._resolved_phases(tmp_path, "tc201", "small")
+        compile_phase = phases["compile"]
+        assert compile_phase, "compile phase must have a real command"
+        joined = " ".join(" ".join(c) if isinstance(c, list) else c
+                          for c in compile_phase)
+        # tcc ran, and the stub source was fed to it
+        assert "tcc" in joined.lower(), "stub is compiled with tcc"
+        assert "main.c" in joined, "stub source main.c reaches the compiler"
+
+    def test_compile_produces_main_s_obj_consumed_by_link(self, tmp_path):
+        phases = self._resolved_phases(tmp_path, "tc201", "small")
         link_cmds = " ".join(" ".join(c) if isinstance(c, list) else c
-                             for c in tc["build"]["phases"]["link"])
-        assert "{link_files}" in link_cmds
-        defines = tc.get("defines", {})
-        assert "{c_objects}" in defines.get("link_files", ""), (
-            "link_files consumes c_objects")
-        assert "$BUILD(" in defines.get("c_objects", ""), (
-            "c_objects is a $BUILD transform of c_sources")
+                             for c in phases["link"])
+        # link got the compiled objects, fully expanded
+        assert "main.obj" in link_cmds, "link consumes the compiled object"
+        assert "{" not in link_cmds.replace("{{", ""), (
+            f"link phase fully evaluated, leftovers: {link_cmds}")
 
     def test_template_documents_multi_source_extension(self):
-        """The kit template teaches users HOW to extend to multi-source
+        """The sdk template teaches users HOW to extend to multi-source
         (the template's job: help write crodev.toml)."""
         tc_text = (SDK / "toolchains" / "tc201" / "toolchain.toml").read_text(
             encoding="utf-8")
@@ -67,9 +70,9 @@ class TestCompilePhaseConfig:
                        "[sources]"):
             assert marker in tc_text, f"template must document {marker}"
 
-    def test_main_obj_is_build_product_not_kit_asset(self):
+    def test_main_obj_is_build_product_not_sdk_asset(self):
         """main_s.obj is produced each build — it must NOT be listed in
-        [model.assets] (which verifies kit files BEFORE phases run)."""
+        [model.assets] (which verifies sdk files BEFORE phases run)."""
         m = load_model(SDK, "tc201", "small")
         assert "main_obj" not in m.get("assets", {}), (
             "main_obj is a build product; listing it as an asset fails "
@@ -89,7 +92,7 @@ class TestInitDot:
         workdir = tmp_path / "myproject"
         workdir.mkdir()
         monkeypatch.chdir(workdir)
-        # kit that won't fight the real one: use the real bundled sdk
+        # sdk that won't fight the real one: use the real bundled sdk
         proj = run_init(".", toolchain="tc201", model="small")
         assert (workdir / "crodev.toml").is_file()
         import tomllib

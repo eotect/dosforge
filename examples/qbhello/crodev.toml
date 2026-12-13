@@ -60,13 +60,14 @@ type = "dos"
 id = "near"
 config_version = "2.0.0"
 
-[defines]
+[sources]
+bas_sources = ["hello.bas"]
+
+[library]
 standalone_lib = "{qbx_dir}/bcl71enr.lib"
 runtime_lib = "{qbx_dir}/brt71enr.lib"
 
 [build]
-entry = "hello.bas"
-main = "main.c"
 obj_dir = "build"
 out_dir = "out"
 output = "{out_dir}/app.exe"
@@ -94,12 +95,3 @@ post_build = ""
 compile = [["dosbox", "-c", "{bc_cmd} {#bas_sources} {obj_dir}\\\\{item_stem}.obj;"]]
 link = [["write_file", "--dos", "--ansi", "{link_rsp}", "$DOSPATH({link_files})"], ["dosbox", "-c", "{link_cmd} @{link_rsp}"]]
 run = [["dosbox", "-c", "{output}"]]
-
-# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
-#   {#asm_sources} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
-#   {asm_sources}/{c_objs} 空格连接；{+name} '+' 连接（tlink 目标列表）
-#   例：[sources] asm_sources = ["a.asm", "b.asm"] 后在 [model.phases]
-#   的 assemble 改用 {#asm_sources}，link 里插入 {+asm_objs}
-
-[sources]
-bas_sources = ["{entry}"]

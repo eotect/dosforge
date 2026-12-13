@@ -5,10 +5,16 @@
 # into the tool's subprocess. Tool binaries are user-supplied (§1.2).
 #
 # 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/
-# $DOSPATH）—— 见 tc201/toolchain.toml 头部说明。
+# $DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（kit 根；= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
 #
 # init 播种 = toolchain.toml 与 model.toml 的深合并（model 同名键覆盖
-# toolchain），加上项目字段（name/kit_root）。合并结果按固定段序
+# toolchain），加上项目字段（name）。合并结果按固定段序
 # 写出：path → toolchain → tools → model → sources → build。
 
 id = "openwatcom"
@@ -19,8 +25,8 @@ config_version = "2.0.0"
 dos_sdk_drive = "d"
 dos_sdk_path = "{dos_sdk_drive}:\\"
 dos_work_drive = "c"
-watcom_dir = "{kit_root}/tools/watcom"
-watcom_bin_dir = "{kit_root}/tools/watcom/binnt64"
+watcom_dir = "{sdk_dir}/tools/watcom"
+watcom_bin_dir = "{sdk_dir}/tools/watcom/binnt64"
 
 [path.default]
 require_ascii = true
@@ -46,8 +52,8 @@ env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {sdk_drive} {sdk_tools}",
-        "-c", "mount {work_drive} {work_dir}",
+args = ["-c", "mount {sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {work_drive} {project_dir}",
         "-c", "{work_drive}:"]
 
 [tools.wcc]

@@ -68,13 +68,13 @@ def sha256_file(p: Path) -> str:
     return "sha256:" + h.hexdigest()
 
 
-def _resolve_sdk_base(kit_root: Path) -> Path:
-    """Locate the sdk/ directory under kit_root (handles both layouts)."""
-    sdk = kit_root / "sdk"
+def _resolve_sdk_base(sdk_dir: Path) -> Path:
+    """Locate the sdk/ directory under sdk_dir (handles both layouts)."""
+    sdk = sdk_dir / "sdk"
     if sdk.is_dir():
         return sdk
-    if (kit_root / "toolchains").is_dir():
-        return kit_root
+    if (sdk_dir / "toolchains").is_dir():
+        return sdk_dir
     return sdk
 
 
@@ -373,7 +373,7 @@ def _evaluate_phase_cmd(cmd, eval_map: dict, random_cache: dict) -> list:
     return [_split_args(c) for c in ev]
 
 def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
-    """A .bat dosbox is a host-side fake (mock-kit test contract): it runs
+    """A .bat dosbox is a host-side fake (mock-sdk test contract): it runs
     the generated script directly on the host, so paths stay host-style."""
     dosbox = tools.get("dosbox")
     if not dosbox:
@@ -389,10 +389,10 @@ def _dosbox_is_host_fake(root: Path, sdk_dir: Path | None, tools: dict) -> bool:
     return p.suffix.lower() == ".bat"
 
 
-def _verify_assets_flexible(project_root: Path, kit_root: Path, assets: dict,
+def _verify_assets_flexible(project_root: Path, sdk_base: Path, assets: dict,
                             sdk_dir: Path | None = None) -> None:
-    r"""Verify assets that may live under the kit (absolute or kit-relative)
-    or the project. Tries project-relative first, then kit-relative, then
+    r"""Verify assets that may live under the sdk (absolute or sdk-relative)
+    or the project. Tries project-relative first, then sdk-relative, then
     the DOS view: paths like d:\tools\... are sdk-root-relative inside
     DOSBox (builder mounts d: = sdk root), so strip the drive and look
     under sdk_dir."""
@@ -403,7 +403,7 @@ def _verify_assets_flexible(project_root: Path, kit_root: Path, assets: dict,
         candidate = Path(rel)
         path = candidate if candidate.is_absolute() else project_root / candidate
         if not path.is_file():
-            path = kit_root / candidate
+            path = sdk_dir / candidate
         if (not path.is_file() and sdk_dir is not None
                 and len(rel) > 2 and rel[1] == ":"):
             # DOS drive path (X:\ or X:/) -> sdk-relative inside the box
@@ -698,8 +698,8 @@ def _run_phase(
             # FINAL text (preprocess expanded [tools.dosbox])
             dosbox = str(dosbox_tbl.get("path", tools.get("dosbox", "dosbox")))
             if not Path(dosbox).is_absolute():
-                # _resolve_tool_path expects the SDK ROOT (kit_root/sdk),
-                # not the bare kit root — sdk_dir here may be kit_root
+                # _resolve_tool_path expects the SDK ROOT (sdk_dir/sdk),
+                # not the bare sdk root — sdk_dir here may be sdk_dir
                 real_sdk = resolve_sdk_dir(sdk_dir) if sdk_dir else sdk_dir
                 dosbox = str(_resolve_tool_path(root, real_sdk, dosbox))
             argv = [dosbox]
@@ -882,7 +882,7 @@ def _run_phase(
                 # a windows-classified command carrying -c pairs is a
                 # dos-semantics call through a host fake (tool-reference
                 # expansion): the fake itself writes no sentinel — the
-                # builder writes build.ok on success (mock-kit contract)
+                # builder writes build.ok on success (mock-sdk contract)
                 (build_dir / "build.ok").write_text("", encoding="utf-8")
             elif result.returncode != 0:
                 if is_host_fake:
@@ -901,7 +901,7 @@ def _run_phase(
                     hint="inspect the build log printed above or at this path")
 
 
-def resolve_config(root, kit_root=None):
+def resolve_config(root, sdk_dir=None):
     """Fully resolve a project's configuration at LOAD TIME (user
     directive): every definition, every phase command — {name}/{+name}/
     {#name}/{xxx}/$BUILD/$DOSPATH all evaluated, results final.
@@ -914,30 +914,24 @@ def resolve_config(root, kit_root=None):
     root = Path(root)
     from dosforge.config import _load_toml
     cfg_data = _load_toml(root / "crodev.toml")
-    # user directive: {kit_root} keeps the form the USER WROTE — no
+    # user directive: {sdk_dir} keeps the form the USER WROTE — no
     # slash normalization (Path()/resolve() str-side-effect must not
     # leak into the definition namespace; callers may pass a resolved
     # Path in, so the TEXT comes from cfg_data when present)
-    if kit_root is None:
-        kit_root = cfg_data.get("kit_root") or resolve_sdk_dir(root)
-    kit_root_text = (str(cfg_data.get("kit_root"))
-                     if cfg_data.get("kit_root") else str(kit_root))
-    kit_root = Path(kit_root)
-    load_toolchain(kit_root, cfg_data["toolchain"]["id"])
-    model = load_model(kit_root, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
-    sdk_dir = resolve_sdk_dir(kit_root)
+    if sdk_dir is None:
+        sdk_dir = cfg_data.get("sdk_dir") or resolve_sdk_dir(root)
+    sdk_dir = Path(sdk_dir)
+    load_toolchain(sdk_dir, cfg_data["toolchain"]["id"])
+    model = load_model(sdk_dir, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
+    sdk_dir = resolve_sdk_dir(sdk_dir)
 
-    # 程序注入：只有 crodev.toml 里写不出的物理路径（kit/sdk/项目根）。
+    # 程序注入：只有 crodev.toml 里写不出的物理路径（sdk/项目根）。
     # 盘符、路径策略等都是用户定义，按文件顺序走，不在此注入。
     program_defs = {
         "sdk_dir": str(sdk_dir),
-        "sdk_path": str(sdk_dir),
-        "kit_root": kit_root_text,
-        "work_dir": str(root),
-        "work_path": str(root),
+        "sdk_tools_dir": str(sdk_dir / "tools"),
+        "pkg_tools_dir": str(program_home() / "tools"),
         "project_dir": str(root),
-        "pkg_tools": str(program_home() / "tools"),
-        "sdk_tools": str(sdk_dir / "tools"),
     }
     random_cache: dict[str, str] = {}
     # 定义命名空间，按 crodev.toml 物理出现顺序遍历（user directive）。
@@ -947,9 +941,27 @@ def resolve_config(root, kit_root=None):
     #     [<sec>.defines] 子表去段名；[tools.X] 隐式定义 X = X.path。
     # 后出现的同名覆盖先出现的；定义只能引用文件中更早的名字。
     names = dict(program_defs)
-    for section, table in cfg_data.items():
+    # 段收集顺序（三层规则，user directive 2026-12-13）：
+    #   1. 强制在前，按此顺序：
+    #      [project] [toolchain] [model] [path] [tools] [sources]
+    #      —— 基础标量与工具/源清单，被后续段的模板引用。
+    #   2. 强制在后，按此顺序：[defines] [build]
+    #      —— 定义段与构建段消费前面所有段的值；[build] 最后
+    #         （其 [build.phases] 引用 [defines] 的模板）。
+    #   3. 其余段按在文件中出现的顺序，写在中间。
+    # 单遍展开：定义只能引用更早收集的名字（前向引用保留字面量，
+    # 由 runnability 检查报错）。
+    HEAD_SECTIONS = ("project", "toolchain", "model", "path", "tools", "sources")
+    TAIL_SECTIONS = ("defines", "build")
+    ordered = ([s for name in HEAD_SECTIONS
+                for s in cfg_data.items() if s[0] == name]
+               + [s for s in cfg_data.items()
+                  if s[0] not in HEAD_SECTIONS and s[0] not in TAIL_SECTIONS]
+               + [s for name in TAIL_SECTIONS
+                  for s in cfg_data.items() if s[0] == name])
+    for section, table in ordered:
         if not isinstance(table, dict):
-            continue  # 顶层标量（schema_version/kit_root）——kit_root 已在 program_defs
+            continue  # 顶层标量（schema_version/sdk_dir）——sdk_dir 已在 program_defs
         for key, val in table.items():
             if isinstance(val, dict) and key == "defines":
                 # [<section>.defines]：去段名（所有段统一）
@@ -1017,7 +1029,7 @@ def resolve_config(root, kit_root=None):
     return cfg_data, define_map, resolved_phases
 
 
-def load_expanded(root, kit_root=None):
+def load_expanded(root, sdk_dir=None):
     """LOAD-TIME contract (user directive): crodev.toml content is
     FULLY expanded before any action (build/run) executes. Returns
     everything the executor needs — the executor sees only final text:
@@ -1031,20 +1043,20 @@ def load_expanded(root, kit_root=None):
       model          loaded model
       sdk_dir        resolved sdk root
     """
-    cfg_data, define_map, phases = resolve_config(root, kit_root)
+    cfg_data, define_map, phases = resolve_config(root, sdk_dir)
     from dosforge.config import load_model as _lm, load_project as _lp
     cfg = _lp(root)
-    # kit_root resolution belongs to ONE place (resolve_config): reuse
-    # its effective kit — do NOT re-resolve here (sdk/sdk double-join)
-    kit = cfg_data.get("kit_root") or kit_root
-    kit_abs = Path(kit) if Path(kit).is_absolute() else (root / kit)
-    model = _lm(kit_abs, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
+    # sdk_dir resolution belongs to ONE place (resolve_config): reuse
+    # its effective sdk_dir — do NOT re-resolve here (sdk/sdk double-join)
+    sdk = cfg_data.get("sdk_dir") or sdk_dir
+    sdk_abs = Path(sdk) if Path(sdk).is_absolute() else (root / sdk)
+    model = _lm(sdk_abs, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
     tools = dict(cfg_data.get("tools", {})) or _nested(cfg_data, "toolchain", "tools")
     mapping = {**define_map,
                **_build_mapping(cfg_data, model, define_map=define_map)}
     return {"cfg": cfg, "cfg_data": cfg_data, "define_map": define_map,
             "mapping": mapping, "phases": phases, "tools": tools,
-            "model": model, "sdk_dir": resolve_sdk_dir(kit_abs)}
+            "model": model, "sdk_dir": resolve_sdk_dir(sdk_abs)}
 
 
 def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
@@ -1212,7 +1224,7 @@ def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
         )
 
 
-def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
+def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
     """§10.1: run a full build. Returns dict with success/error info."""
     root = Path(root)
 
@@ -1221,28 +1233,28 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     from dosforge.config import _load_toml
     # PREPROCESS contract (user directive): build consumes the SAME
     # fully-expanded config as resolve/run — no raw re-load here
-    cfg_data, define_map, resolved_phases = resolve_config(root, kit_root=kit_root)
+    cfg_data, define_map, resolved_phases = resolve_config(root, sdk_dir=sdk_dir)
 
-    # Read kit_root from dosforge.toml if not explicitly passed
-    if kit_root is None:
-        kit_root = cfg_data.get("kit_root") or resolve_sdk_dir(root)
-    kit_root = Path(kit_root)
+    # Read sdk_dir from dosforge.toml if not explicitly passed
+    if sdk_dir is None:
+        sdk_dir = cfg_data.get("sdk_dir") or resolve_sdk_dir(root)
+    sdk_dir = Path(sdk_dir)
 
-    # step 2: load toolchain + model (use kit_root directly, not resolved sdk_dir)
-    toolchain = load_toolchain(kit_root, cfg_data["toolchain"]["id"])
-    model = load_model(kit_root, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
+    # step 2: load toolchain + model (use sdk_dir directly, not resolved sdk_dir)
+    toolchain = load_toolchain(sdk_dir, cfg_data["toolchain"]["id"])
+    model = load_model(sdk_dir, cfg_data["toolchain"]["id"], cfg_data["model"]["id"])
 
     # step 2.5: (config_hash verification REMOVED — the user owns
-    # crodev.toml after init; kit-file drift surfaces via the tool
+    # crodev.toml after init; sdk-file drift surfaces via the tool
     # precheck and asset checks below)
-    sdk_dir = resolve_sdk_dir(kit_root)
+    sdk_dir = resolve_sdk_dir(sdk_dir)
 
     # step 2.7: tool availability precheck moved AFTER definition
     # expansion (tools values may reference other definitions, e.g.
     # tcc = "{tcc_dir}/tcc.exe")
 
     # step 3: phases are the USER's build composition (§4.3):
-    # init seeds them from the kit, afterwards users own them and may
+    # init seeds them from the sdk, afterwards users own them and may
     # extend (multi-source placeholders, custom pure-C chains like
     # utils/cmder). NO drift enforcement — tool/asset integrity is
     # protected by the tool precheck + asset existence/hash checks.
@@ -1303,7 +1315,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     # PREPROCESS (the ONLY expansion step — user directive): reuse
     # resolve_config's load-time evaluation; the executor below never
     # evaluates anything, it only assembles final text
-    _, define_map, resolved_phases = resolve_config(root, kit_root)
+    _, define_map, resolved_phases = resolve_config(root, sdk_dir)
     # every placeholder in every phase command must resolve from the
     # definition namespace BEFORE anything runs (runnability check,
     # user directive: parse crodev.toml, decide whether it carries
@@ -1379,7 +1391,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
     phase_argv_expanded = resolved_phases
 
     tools = dict(cfg_data.get("tools", {}))
-    merge_configs(toolchain, model)  # kit-side sanity only (CFG-007 w/o frozen)
+    merge_configs(toolchain, model)  # sdk-side sanity only (CFG-007 w/o frozen)
 
     # step 5: path policy (§4.2 [path], §11)
     path_cfg = cfg_data.get("path", {})
@@ -1390,13 +1402,13 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
         forbid_spaces=path_cfg.get("forbid_spaces", True),
     )
 
-    # step 6: asset existence + hashes (§11) — assets may live in kit or project
+    # step 6: asset existence + hashes (§11) — assets may live in sdk or project
     assets = dict(_nested(cfg_data, "model", "assets"))
     asset_hashes = model.get("assets", {}).get("hashes", {})
     assets["hashes"] = {
         k: v for k, v in asset_hashes.items()
     }
-    _verify_assets_flexible(root, kit_root, assets, sdk_dir=sdk_dir)
+    _verify_assets_flexible(root, sdk_dir, assets, sdk_dir=sdk_dir)
 
     # step 7: clear sentinels (§10.1)
     sent_cfg = cfg_data["build"]["sentinels"]
@@ -1517,7 +1529,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             # tables): fall back to the dosbox-tool heuristic
             is_dos = _phase_is_dos(expanded_cmd_list, tools)
         # DOS relay pattern (cmder daemon): a host tool that SHIPS with the
-        # kit (resolved inside the sdk tree) and forwards its argument
+        # sdk dir (resolved inside the sdk tree) and forwards its argument
         # string into the DOS machine — its argument PATHS need DOS-side
         # forms, so relay phases render through the DOS mapping too
         relay = False
@@ -1703,7 +1715,7 @@ def run_build(root: Path | str, *, kit_root: Path | str = None) -> dict:
             _route_commands(
                 root=root, phase_name=phase_name, groups=groups,
                 tools=tools, build_dir=build_dir, log_rel=log_rel,
-                sentinels=sentinels, timeout=timeout, sdk_dir=kit_root,
+                sentinels=sentinels, timeout=timeout, sdk_dir=sdk_dir,
                 tc_id=tc_id, tool_types=tool_types, tool_tables=tool_tables,
                 define_map=define_map, mapping=mapping,
                 phases_run=phases_run,

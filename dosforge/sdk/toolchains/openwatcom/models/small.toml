@@ -20,8 +20,8 @@ library_path_host = "{watcom_dir}\\{library_path}"
 library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
 runtime_lib = "clibs.lib"
 
+[assets]
+
 [sources]
 c_sources = ["template/main.c","template/say.c"]
 asm_sources = ["small/template/asm_main.asm"]
-
-[assets]

@@ -97,7 +97,7 @@ def _render_table(lines: list[str], table: dict, prefix: str = "") -> None:
 
 def _render_toml(data: dict) -> str:
     lines: list[str] = []
-    # top-level scalars first (schema_version, kit_root)
+    # top-level scalars first (schema_version, sdk_dir)
     _render_table(lines, {k: v for k, v in data.items() if not isinstance(v, dict)})
     for k, v in data.items():
         if isinstance(v, dict):
