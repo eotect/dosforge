@@ -84,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--toolchain", required=True)
     p_init.add_argument("--model", required=True)
 
+    p_reinit = sub.add_parser(
+        "reinit", help="regenerate crodev.toml from its own toolchain/model")
+    p_reinit.add_argument("dir", nargs="?", default=".",
+                          help="project directory (default: current directory)")
+
     sub.add_parser("build", help="execute the build")
     p_run = sub.add_parser("run", help="build and run; or run one tool/phase")
     p_run.add_argument("target", nargs=argparse.REMAINDER,
@@ -91,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
                             "or 'phase:<name>' — run one [build.phases] entry; "
                             "empty = build + run phase")
     sub.add_parser("clean", help="remove build outputs")
+    sub.add_parser("rebuild", help="clean, then build from scratch")
     sub.add_parser("verify", help="validate without building")
 
     sub.add_parser("upgrade-model-config", help="re-expand frozen config + hashes")
@@ -131,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"initialized project in {args.dir}")
             return 0
 
+        if args.command == "reinit":
+            from dosforge.init import run_reinit
+            backup, new_cfg = run_reinit(args.dir, sdk_dir=args.sdk)
+            print(f"backed up to {backup}")
+            print(f"regenerated {new_cfg}")
+            return 0
+
         if args.command in ("list-toolchains", "list-models"):
             from dosforge.cli import run_list_json
             sdk = args.sdk or _default_or_frozen(root)
@@ -153,6 +166,16 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "build":
+            sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
+            result = run_build(root, sdk_dir=sdk_dir)
+            if args.json:
+                print(json.dumps({"ok": True, "phases": result["phases"]}, ensure_ascii=False))
+            return 0
+
+        if args.command == "rebuild":
+            # clean + build: obj_dir and output are wiped first, so stale
+            # objects can never mask a source change
+            run_clean(root)
             sdk_dir = _sdk_dir_from(cfg_data, root, args.sdk)
             result = run_build(root, sdk_dir=sdk_dir)
             if args.json:

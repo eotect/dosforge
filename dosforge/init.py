@@ -198,3 +198,53 @@ def _copy_sources(project_dir: Path, tc: dict, sdk_dir: Path,
                 new_list.append(rel_path)
         rewritten[group_name] = new_list
     return rewritten
+
+def run_reinit(
+    project_dir: Path | str,
+    *,
+    sdk_dir: Path | str | None = None,
+) -> tuple[Path, Path]:
+    """Regenerate crodev.toml from the toolchain/model it already names.
+
+    Reads [toolchain].id and [model].id out of the project's own
+    crodev.toml, backs the file up to .crodev/backups/, deletes it, and
+    runs init again with the same pair. User edits to crodev.toml are
+    lost by design — that is what the backup is for; the point is to pick
+    up sdk-side changes (new template, new phases) without hand-merging.
+
+    Returns (backup_path, new_config_path).
+    """
+    import tomllib
+
+    from dosforge.writer import backup_project
+
+    project_dir = Path(project_dir).resolve()
+    cfg = project_dir / "crodev.toml"
+    if not cfg.is_file():
+        raise CrodevError(
+            "CFG", 1, f"project file not found: {cfg}", file=str(cfg),
+            hint="run 'crodev init --toolchain <id> --model <id>' first")
+
+    data = tomllib.loads(cfg.read_text(encoding="utf-8"))
+    toolchain = (data.get("toolchain") or {}).get("id")
+    model = (data.get("model") or {}).get("id")
+    missing = [k for k, v in (("toolchain.id", toolchain),
+                              ("model.id", model)) if not v]
+    if missing:
+        raise CrodevError(
+            "CFG", 2, f"crodev.toml is missing {', '.join(missing)}",
+            file=str(cfg),
+            hint="add the missing [toolchain]/[model] id, or re-init by hand")
+
+    # Pre-check BEFORE touching anything: a bad id must leave the project
+    # intact. run_init would fail after we deleted crodev.toml, leaving the
+    # project with no config at all (the backup exists, but the user would
+    # still have to restore it by hand).
+    probe_sdk = Path(sdk_dir) if sdk_dir is not None else default_sdk_dir()
+    load_toolchain(probe_sdk, toolchain)      # CFG-005 on unknown
+    load_model(probe_sdk, toolchain, model)   # CFG-005/006 on unknown/mismatch
+
+    backup = backup_project(project_dir)
+    cfg.unlink()
+    run_init(project_dir, sdk_dir=sdk_dir, toolchain=toolchain, model=model)
+    return backup, cfg
