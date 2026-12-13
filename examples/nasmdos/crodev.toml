@@ -1,0 +1,57 @@
+schema_version = "2.0"
+
+[project]
+name = "nasmdos"
+description = ""
+tool_version = "0.1.0"
+
+[toolchain]
+id = "nasm"
+config_version = "1.0.0"
+
+[model]
+id = "dos"
+display_name = "Nasm DOS com"
+config_version = "1.0.0"
+
+[path]
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[tools]
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
+
+[tools.nasm]
+path = "{nasm_dir}/nasm.exe"
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}", "-c", "mount {dos_work_drive} .", "-c", "{dos_work_drive}:"]
+
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
+#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
+
+[sources]
+asm_sources = ["main.asm"]
+
+[build]
+obj_dir = "build"
+output = "out/{project_name}.com"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.phases]
+assemble = [["nasm", "-f", "bin", "{#asm_sources}", "-o", "{output}"]]
+run = [["ntvdm32","-c","{output}"]]
+

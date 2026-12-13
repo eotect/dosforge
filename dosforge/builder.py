@@ -1488,13 +1488,12 @@ def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
                 # always available — no [tools.X] declaration needed
                 tool_type = "internal"
             if tool_type is None:
-                raise CrodevError(
-                    "CFG", 3,
-                    f"phase {phase_name!r}: tool {first_tok!r} is not defined "
-                    f"in [tools.{first_tok}] (type = windows | dos)",
-                    file="crodev.toml [tools]",
-                    hint="add a [tools.<name>] table with path and type for "
-                         "every tool used in phases")
+                # Not in [tools] at all: treat it as a plain host command
+                # resolved from PATH (user directive). ntvdm32 / ver / any
+                # other system command works this way — the OS reports a
+                # clear error at run time if it is genuinely missing, which
+                # is more honest than refusing the phase up front.
+                tool_type = "windows"
             # dosbox itself is a windows binary, but a phase LAUNCHING it
             # carries -c DOS commands -> the phase runs in the DOS machine
             # (build contract: dosbox-launched phases go through the

@@ -1,0 +1,27 @@
+# Turbo C small memory model (contract §9.2).
+# ABI notes: near code + near data; DS already points at DGROUP when
+# asm_main runs (set by the c0s startup code) — asm must not touch DS/SS.
+# cdecl: the CALLER cleans the stack (add sp, 2*near-args).
+id = "dos"
+display_name = "Nasm DOS com"
+config_version = "1.0.0"
+toolchain = "nasm"
+
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call near"
+stack_cleanup_unit = 2
+notes = "近代码近数据；DS 已由 c0s 指向 DGROUP，勿改 DS/SS；cdecl 调用方清栈"
+
+[sources]
+asm_sources = ["dos/template/main.asm"]
+
+[build]
+obj_dir = "build"
+output = "out/{project_name}.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.phases]
+assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{output}"]]

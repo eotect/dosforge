@@ -1,0 +1,44 @@
+id = "nasm"
+display_name = "Nasm"
+config_version = "1.0.0"
+
+[path]
+# DOS 环境布局（nasmtc 形态）：dos_sdk_path 是 {tcc_dir}/{start_obj} 的基础
+dos_sdk_drive = "d"
+dos_sdk_path = "{dos_sdk_drive}:/"
+dos_work_drive = "c"
+
+[tools]
+# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
+# builder 内建）。标量键同时是普通定义（dosbox_dir 等可被引用）。
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
+
+[tools.nasm]
+path = "{nasm_dir}/nasm.exe"
+type = "windows"
+
+[tools.dosbox]
+path = "{dosbox_dir}/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} .",
+        "-c", "{dos_work_drive}:"]
+
+[sources]
+asm_sources = ["template/main.asm"]
+
+[build]
+obj_dir = "build"
+output = "out/{project_name}.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+
+[build.phases]
+assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
