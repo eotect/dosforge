@@ -332,6 +332,7 @@ DOS 侧脚本由 dosforge 生成并保证：开头删三个哨兵→所有输出
 ```
 dosforge [--sdk <path>] [--json] <command> ...
 
+  --version | -V                             打印版本号并退出
   init <dir> --toolchain <id> --model <id>   播种新项目（不写 sdk_dir）
   build | clean | verify                     项目目录内执行
   run                                        build + run phase

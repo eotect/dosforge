@@ -1,6 +1,6 @@
 [project]
 name = "dosforge"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Forge DOS programs on modern platforms — cross-compile, link, and run 16/32-bit DOS executables from Windows/Linux/macOS"
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -37,6 +37,11 @@ console_scripts = { "dosforge" = "dosforge:main" }
 [tool.setuptools]
 packages = ["dosforge"]
 package-data = { "dosforge" = ["schema/*", "sdk/toolchains/**/*", "tools/cmder/**/*"] }
+
+# Single source of truth for the version: dosforge/__init__.py's __version__.
+# setuptools reads it statically (ast), so no import happens at build time.
+[tool.setuptools.dynamic]
+version = { attr = "dosforge.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

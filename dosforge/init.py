@@ -19,6 +19,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from dosforge import __version__
 from dosforge.config import (
     bundled_sdk_dir,
     default_sdk_dir,
@@ -90,7 +91,9 @@ def run_init(
         "project": {
             "name": project_dir.name,
             "description": "",
-            "tool_version": "0.1.0",
+            # 生成此配置的工具版本，从单一来源读取（不再硬编码，
+            # 否则用户拿到新版本却看到旧 tool_version）。
+            "tool_version": __version__,
         },
         # identity sections first (fixed order). [toolchain] = what init
         # was invoked with; [model].id is the SINGLE source of truth for

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 - Initial open-source release preparation
 - MIT License
@@ -15,13 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CONTRIBUTING.md
 - CHANGELOG.md
 - Issue templates
-
-## [0.1.0] - 2026-12-13
-
-### Added
 - Load-time evaluation architecture (ADR-012, ADR-013)
 - `resolve_config` single loading chain with full expansion
 - `dosforge resolve` / `export` commands for resolved config output
+- Three-tier section ordering: forced-first / in-file order / forced-last
+- `dosforge --version` / `-V`
+- Version has a single source (`dosforge.__version__`): pyproject reads it
+  via `dynamic`, `init` seeds it as `tool_version`, the CLI prints it
+- `.gitattributes` pins DOS sources to CRLF and host sources to LF
 - New layout configuration: `[tools]` table + `[build.phases]` + `[defines]`
 - Five toolchain definitions: tc201, cmder, masm, openwatcom, qbx71
 - Sentinel protocol (build.ok/build.err/exitcode.txt)

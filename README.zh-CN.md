@@ -73,6 +73,7 @@ dosforge migrate-toolchain --to openwatcom # 换工具链
 ```
 
 `--sdk <path>` 是全局参数，可覆盖默认 SDK 位置。
+`dosforge --version`（或 `-V`）打印版本号。
 
 ---
 

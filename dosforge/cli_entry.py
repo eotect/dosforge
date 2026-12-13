@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 
+from dosforge import __version__
 from dosforge.builder import run_build
 from dosforge.cli import run_clean, run_command, run_verify
 from dosforge.config import load_project
@@ -63,6 +64,9 @@ def _default_or_frozen(root: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dosforge", description="Forge DOS programs on modern platforms")
+    parser.add_argument("--version", "-V", action="version",
+                        version=f"dosforge {__version__}",
+                        help="print the version and exit")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--dryrun", action="store_true",
                         help="print the commands that WOULD run, execute "

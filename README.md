@@ -76,6 +76,7 @@ dosforge migrate-toolchain --to openwatcom  # different toolchain
 ```
 
 `--sdk <path>` is a global flag that overrides the default SDK location.
+`dosforge --version` (or `-V`) prints the version.
 
 ---
 
