@@ -33,13 +33,14 @@ BANNED = [
 
 def main() -> int:
     files: list[Path] = []
-    for sub in ("crodev", "scripts"):
+    for sub in ("dosforge", "scripts"):
         d = REPO / sub
         if d.is_dir():
             files.extend(d.rglob("*.py"))
-    entry = REPO / "crodev.py"
-    if entry.is_file():
-        files.append(entry)
+    for entry_name in ("dosforge.py", "crodev.py"):
+        entry = REPO / entry_name
+        if entry.is_file():
+            files.append(entry)
     files = [f for f in files if f.resolve() != Path(__file__).resolve()]
 
     violations: list[str] = []
