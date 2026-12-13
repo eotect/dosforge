@@ -1,0 +1,62 @@
+schema_version = "2.0"
+
+[project]
+name = "vctoolkit_windows"
+description = ""
+tool_version = "0.1.0"
+
+[toolchain]
+id = "vctoolkit2003"
+config_version = "1.0.0"
+
+[model]
+id = "windows"
+display_name = "VC++ Toolkit 2003 windows (x86)"
+config_version = "1.0.0"
+
+[tools]
+vct_dir = "{sdk_tools_dir}/vctoolkit2003"
+vct_bin_dir = "{vct_dir}/bin"
+vct_include_dir = "{vct_dir}/include"
+vct_lib_dir = "{vct_dir}/lib"
+
+[tools.cl]
+path = "{vct_bin_dir}/cl.exe"
+type = "windows"
+env = ["INCLUDE={vct_include_dir}"]
+
+[tools.link]
+path = "{vct_bin_dir}/link.exe"
+type = "windows"
+env = ["LIB={vct_lib_dir}"]
+
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
+#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
+
+[sources]
+c_sources = ["main.c"]
+
+[defines]
+cl_flags = "/nologo /O2 /MT /W3 /c"
+link_flags = "/nologo /INCREMENTAL:NO"
+kernel32_lib = "{vct_lib_dir}/kernel32.lib"
+win_subsystem = "/SUBSYSTEM:WINDOWS"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "{#c_sources}", "/Fo{obj_dir}/"]]
+link = [["link", "$SPLIT({link_flags})", "{obj_dir}/main.obj", "/OUT:{output}", "{win_subsystem}", "{kernel32_lib}"]]
+run = []

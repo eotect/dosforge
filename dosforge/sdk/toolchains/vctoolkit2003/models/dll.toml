@@ -1,0 +1,43 @@
+# VC++ Toolkit 2003 dll model — 32-bit x86 DLL, no main().
+# Linked with /DLL; symbols marked __declspec(dllexport) land in the
+# export table and link also emits an import library (.lib).
+# No `run` phase: a library cannot be executed directly.
+id = "dll"
+display_name = "VC++ Toolkit 2003 dll (x86)"
+config_version = "1.0.0"
+toolchain = "vctoolkit2003"
+
+[abi]
+pointer_width = 32
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 4
+notes = "x86 32 位 cdecl；导出符号用 __declspec(dllexport)，链接时同时生成导入库 .lib"
+
+[template]
+path = "toolchains/vctoolkit2003/dll/template/main.c"
+model_marker = "MODEL: DLL"
+
+[sources]
+c_sources = ["dll/template/main.c"]
+
+[defines]
+# /DLL 产出 DLL 并同时生成导入库
+dll_flags = "/DLL"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.dll"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "{#c_sources}", "/Fo{obj_dir}/"]]
+link = [
+  ["link", "$SPLIT({link_flags})", "{dll_flags}", "{obj_dir}/main.obj",
+   "/OUT:{output}", "{kernel32_lib}"],
+]
+# 空列表显式清掉 toolchain 继承来的 run：.dll 不能直接执行
+# （合并是深合并，不写就继承 toolchain 的）。
+run = []

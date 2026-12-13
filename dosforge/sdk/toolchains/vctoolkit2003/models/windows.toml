@@ -1,0 +1,51 @@
+# VC++ Toolkit 2003 windows model — 32-bit x86 GUI exe, no console window.
+#
+# Toolkit 2003 ships the CRT but NOT the Windows SDK: there is no
+# windows.h and no user32.lib/gdi32.lib, only kernel32.lib. So a GUI
+# program here links with /SUBSYSTEM:WINDOWS against kernel32 alone, and
+# reaches user32 through LoadLibrary + GetProcAddress at run time.
+# The template declares the handful of Win32 types and function
+# signatures it needs itself.
+#
+# cl 13.10 is a C89 compiler: declarations must sit at the top of a block.
+#
+# No `run` phase: a GUI program blocks until the user closes it.
+id = "windows"
+display_name = "VC++ Toolkit 2003 windows (x86)"
+config_version = "1.0.0"
+toolchain = "vctoolkit2003"
+
+[abi]
+pointer_width = 32
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 4
+notes = "x86 32 位 cdecl；GUI 子系统入口是 WinMain；user32 用 LoadLibrary+GetProcAddress 运行时解析"
+
+[template]
+path = "toolchains/vctoolkit2003/windows/template/main.c"
+model_marker = "MODEL: WINDOWS"
+
+[sources]
+c_sources = ["windows/template/main.c"]
+
+[defines]
+# /SUBSYSTEM:WINDOWS：GUI 子系统，不分配控制台
+win_subsystem = "/SUBSYSTEM:WINDOWS"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "{#c_sources}", "/Fo{obj_dir}/"]]
+link = [
+  ["link", "$SPLIT({link_flags})", "{obj_dir}/main.obj", "/OUT:{output}",
+   "{win_subsystem}", "{kernel32_lib}"],
+]
+# 空列表显式清掉 toolchain 继承来的 run：GUI 程序会阻塞到用户关窗口
+# （合并是深合并，不写就继承 toolchain 的）。
+run = []

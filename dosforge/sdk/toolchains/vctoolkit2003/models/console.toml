@@ -1,0 +1,37 @@
+# VC++ Toolkit 2003 console model — 32-bit x86 console exe.
+# Two phases: cl compiles the object, link links it against kernel32.
+# The CRT (libcmt.lib) is pulled in automatically by /DEFAULTLIB records
+# in the .obj, so link needs only kernel32.lib.
+id = "console"
+display_name = "VC++ Toolkit 2003 console (x86)"
+config_version = "1.0.0"
+toolchain = "vctoolkit2003"
+
+[abi]
+pointer_width = 32
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 4
+notes = "x86 32 位 cdecl：参数从右往左压栈，调用方清栈；返回地址和指针都是 4 字节"
+
+[template]
+path = "toolchains/vctoolkit2003/console/template/main.c"
+model_marker = "MODEL: CONSOLE"
+
+[sources]
+c_sources = ["console/template/main.c"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "{#c_sources}", "/Fo{obj_dir}/"]]
+link = [
+  ["link", "$SPLIT({link_flags})", "{obj_dir}/main.obj", "/OUT:{output}",
+   "{kernel32_lib}"],
+]
+run = [["{output}"]]

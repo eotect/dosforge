@@ -1,0 +1,85 @@
+# Visual C++ Toolkit 2003 toolchain definition (cl.exe 13.10, x86 32-bit).
+#
+# 微软 2003 年发布的免费命令行 C/C++ 编译器（VC7.1），目标平台是
+# 32 位 x86。与其他 mingw64-* 工具链的关键差别：
+#
+#   * 编译和链接是两步：cl /c 只编译，link.exe 才链接。给 cl 直接传
+#     .c 而不带 /c 时它只编译不链接（Toolkit 版本的 cl 没有集成链接）。
+#   * 头文件和库不在系统默认搜索路径上：cl 靠 INCLUDE 环境变量找
+#     <stdio.h> 之类，link 靠 LIB 找 kernel32.lib。两者都用
+#     [tools.X].env 按命令注入，不污染全局环境。
+#   * 不含 Windows SDK：没有 windows.h / user32.lib / gdi32.lib，
+#     所以本 toolchain 只有 console 和 dll 两个模型（没有 GUI）。
+#   * 默认库自动引入：link 只需给 kernel32.lib，CRT 由 .obj 里的
+#     /DEFAULTLIB 记录自动带进来（libcmt.lib 等）。
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+
+id = "vctoolkit2003"
+display_name = "Visual C++ Toolkit 2003 (cl 13.10, x86)"
+config_version = "1.0.0"
+
+[tools]
+vct_dir = "{sdk_tools_dir}/vctoolkit2003"
+vct_bin_dir = "{vct_dir}/bin"
+vct_include_dir = "{vct_dir}/include"
+vct_lib_dir = "{vct_dir}/lib"
+
+# cl.exe：编译器。INCLUDE 指向 Toolkit 自带的 CRT 头文件目录，
+# 缺了它连 <stdio.h> 都找不到（这些头不在系统 PATH 上）。
+[tools.cl]
+path = "{vct_bin_dir}/cl.exe"
+type = "windows"
+env = ["INCLUDE={vct_include_dir}"]
+
+# link.exe：链接器。LIB 指向 Toolkit 自带的 .lib 目录，缺了它
+# kernel32.lib 找不到。
+[tools.link]
+path = "{vct_bin_dir}/link.exe"
+type = "windows"
+env = ["LIB={vct_lib_dir}"]
+
+[defines]
+# 编译选项：
+#   /nologo    不打印版本横幅
+#   /O2        最大化速度优化
+#   /MT        静态链接 CRT（libcmt.lib）——产物不依赖 msvcr71.dll
+#   /c         只编译，不链接（Toolkit 的 cl 必须带这个才产出 .obj）
+#   /W3        警告级别 3（MSVC 的常用档）
+# $SPLIT 把这一串展开成独立参数——不写它的话，引擎会当成单个参数
+# 传给 cl，cl 只认第一个选项。
+cl_flags = "/nologo /O2 /MT /W3 /c"
+# 链接选项：同样要用 $SPLIT（"/nologo /INCREMENTAL:NO" 当一个参数会被
+# link 拒绝：LNK4044 unrecognized option）
+link_flags = "/nologo /INCREMENTAL:NO"
+# 系统导入库：kernel32.lib 覆盖 ExitProcess 等基础 API
+kernel32_lib = "{vct_lib_dir}/kernel32.lib"
+
+[sources]
+c_sources = ["template/main.c"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "{#c_sources}", "/Fo{obj_dir}/"]]
+link = [
+  ["link", "$SPLIT({link_flags})", "{obj_dir}/main.obj", "/OUT:{output}",
+   "{kernel32_lib}"],
+]
+run = [["{output}"]]
