@@ -1,6 +1,9 @@
 # DOS source files MUST keep CRLF — the DOS toolchains (tcc / wcc / ml /
 # nasm / bc) choke on bare LF, and these files are copied verbatim into
 # DOS projects by `dosforge init`.
+#
+# Everything else is left alone: git stores what is in the working tree,
+# so editing a .py file no longer triggers a line-ending rewrite.
 *.asm   text eol=crlf
 *.ASM   text eol=crlf
 *.c     text eol=crlf
@@ -8,13 +11,6 @@
 *.bas   text eol=crlf
 *.BAS   text eol=crlf
 *.bat   text eol=crlf
-
-# Host-side files stay LF (Python, TOML, docs, shell).
-*.py    text eol=lf
-*.toml  text eol=lf
-*.md    text eol=lf
-*.json  text eol=lf
-*.sh    text eol=lf
 
 # Binary assets are never touched.
 *.exe   binary
