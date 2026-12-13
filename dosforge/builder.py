@@ -336,6 +336,14 @@ def _evaluate_phase_cmd(cmd, eval_map: dict, random_cache: dict) -> list:
     """
     from dosforge.phase import evaluate as _eval
 
+    def _expand(tok, *, keep_repeat: bool = False) -> list[str]:
+        """Evaluate one token; a LIST result ($SPLIT, {#name}) splices into
+        several tokens rather than collapsing back into one slot."""
+        if keep_repeat and isinstance(tok, str) and "{#" in tok:
+            return [tok]          # {#name} must survive to the whole-command pass
+        ev = _eval(tok, eval_map, random_cache) if isinstance(tok, str) else tok
+        return [str(x) for x in ev] if isinstance(ev, list) else [ev]
+
     if isinstance(cmd, list) and any(t == "-c" for t in cmd):
         out: list[list] = [[]]
         for tok in cmd:
@@ -353,21 +361,18 @@ def _evaluate_phase_cmd(cmd, eval_map: dict, random_cache: dict) -> list:
         return out
     if isinstance(cmd, list):
         if any(isinstance(t, str) and "{#" in t for t in cmd):
-            # repeat needs WHOLE-COMMAND expansion (one command per
-            # item) — join, evaluate, re-split each result
-            joined = " ".join(str(t) for t in cmd)
+            # repeat needs WHOLE-COMMAND expansion (one command per item).
+            # Tokens are expanded FIRST so a $SPLIT in its own token becomes
+            # several tokens — joining it into the command string and
+            # re-splitting would shred the call's parentheses across args.
+            joined = " ".join(t for tok in cmd
+                              for t in _expand(tok, keep_repeat=True))
             ev = _eval(joined, eval_map, random_cache)
             ev = ev if isinstance(ev, list) else [ev]
             return [_split_args(c) for c in ev]
         # plain token list: evaluate per token (joining would lose
-        # quoted-group tokens like "copy /b ..."); a token evaluating
-        # to a LIST joins with spaces (one token slot)
-        toks = []
-        for t in cmd:
-            ev = (_eval(t, eval_map, random_cache)
-                  if isinstance(t, str) else t)
-            toks.append(" ".join(ev) if isinstance(ev, list) else ev)
-        return [toks]
+        # quoted-group tokens like "copy /b ...")
+        return [[t for tok in cmd for t in _expand(tok)]]
     ev = _eval(cmd, eval_map, random_cache)
     ev = ev if isinstance(ev, list) else [ev]
     return [_split_args(c) for c in ev]

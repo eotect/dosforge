@@ -6,7 +6,7 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 
 - 软件架构.md（v2.0）是唯一架构契约，实现与之冲突时以它为准；遇未覆盖情况选"配置化、零硬编码、显式迁移"方向的方案，并补充 ADR。
 - 任何配置字段变更必须同步更新 JSON Schema 与 软件架构.md（三者一致是验收标准）。
-- 当前生效的 ADR 增补：ADR-012（装载期求值）——所有展开（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）在配置装载时一次定稿；ADR-013（preprocess 唯一求值点）——resolve/build/run 共享 resolve_config 单一装载链，执行路径零解析（CLI args 在 run_target 一次求值）；list argv 全链（shell=False，CRT 处理引号，无手工折叠）；run 无 timeout（用户指令）。
+- 当前生效的 ADR 增补：ADR-012（装载期求值）——所有展开（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH/$SPLIT）在配置装载时一次定稿；ADR-013（preprocess 唯一求值点）——resolve/build/run 共享 resolve_config 单一装载链，执行路径零解析（CLI args 在 run_target 一次求值）；list argv 全链（shell=False，CRT 处理引号，无手工折叠）；run 无 timeout（用户指令）。
 
 ## 核心决策（ADR，不得违反）
 

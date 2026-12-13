@@ -76,6 +76,21 @@ phase 只是命令的容器：每条命令独立判定 kind、独立执行、独
 
 路径分隔符转换宏，配合 `write_file` 自动归一化换行，生成 DOS 兼容的响应文件。
 
+### `$SPLIT(text[, SEP])`
+
+把一段文本转成 LIST，**拼接进**所在列表。默认按空白切分，第二个参数可指定分隔符：
+
+```toml
+[build.defines]
+extra = "liba.asm libb.asm"
+all_srcs = ["main.asm", "$SPLIT({extra})", "tail.asm"]
+# → ["main.asm", "liba.asm", "libb.asm", "tail.asm"]
+```
+
+写 `$SPLIT("c d e")` 时外层引号会被剥掉（引号是书写方式，不是内容）。
+
+调用必须**独占整个值**：嵌在更长的字符串里（`nasm $SPLIT(a b) -o x`）没有地方可拼接，会保留字面量，由可运行性检查报出来——这比静默产生一条坏命令好。
+
 ## 迁移与扩展 / Migration & Extension
 
 ```bash

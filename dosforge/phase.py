@@ -15,6 +15,7 @@ LOAD TIME (evaluate / expand_defines):
   $BUILD(LISTORSTRING, SEP, PREFIX, FIND, REPLACE)
             -> generic list transform (join / prefix / regex rewrite)
   $DOSPATH(text) -> slash conversion to DOS form
+  $SPLIT(text[, SEP]) -> LIST (spliced into the enclosing list value)
 
 RUN TIME (render_command): PURE TEXT substitution only — {name} and
 {+name} look up FINAL values (lists join); unknown names render empty.
@@ -37,6 +38,32 @@ BUILD_RE = re.compile(r"\$BUILD\(([^()]*)\)")
 ENV_RE = re.compile(r"\$ENV\(([^()]*)\)")
 UNIXPATH_RE = re.compile(r"\$UNIXPATH\(([^()]*)\)")
 DOSPATH_RE = re.compile(r"\$DOSPATH\(([^()]*)\)")
+# $SPLIT(text[, SEP]): text -> LIST, spliced into the enclosing list.
+# Matched by bracket PAIRING (see _split_call), not by regex: the body
+# may contain another macro call ($SPLIT($DOSPATH(x))), and [^()]* would
+# stop at the inner paren and leave a stray ")" behind.
+SPLIT_HEAD = "$SPLIT("
+
+
+def _split_call(text: str) -> str | None:
+    """Body of a value that IS a $SPLIT call, else None.
+
+    Balanced-paren scan so a nested macro call survives intact.
+    """
+    s = text.strip()
+    if not s.startswith(SPLIT_HEAD):
+        return None
+    depth, start = 0, len(SPLIT_HEAD) - 1
+    for i in range(start, len(s)):
+        if s[i] == "(":
+            depth += 1
+        elif s[i] == ")":
+            depth -= 1
+            if depth == 0:
+                if s[i + 1:].strip():
+                    return None      # not a bare call — leave it literal
+                return s[len(SPLIT_HEAD):i]
+    return None                      # unbalanced
 
 
 def _unix_slash(text: str) -> str:
@@ -84,13 +111,49 @@ def evaluate(text, resolved: dict, random_cache: dict | None = None,
              file: str = "crodev.toml"):
     """Load-time evaluation of ONE definition value (user directive:
     everything expands here — {name}/{+name}/{#name}/{xxx}/$BUILD/
-    $DOSPATH — one pass, top-down, result is final).
+    $DOSPATH/$SPLIT — one pass, top-down, result is final).
 
     Returns str, or LIST for {#name} repeat expansion.
     """
     if isinstance(text, list):
-        return [evaluate(v, resolved, random_cache, file) for v in text]
+        # A list ELEMENT evaluating to a list ($SPLIT) is SPLICED IN, not
+        # nested: ["a", "$SPLIT(c d)", "e"] -> [a, c, d, e]. That is the
+        # whole point of $SPLIT — one slot becomes several items.
+        out: list = []
+        for v in text:
+            ev = evaluate(v, resolved, random_cache, file)
+            out.extend(ev if isinstance(ev, list) else [ev])
+        return out
     cmd = str(text)
+
+    # ---- $SPLIT(text[, SEP]): text -> LIST ----
+    # Runs FIRST, before the other macros: it consumes its own
+    # parentheses, so an inner call ($SPLIT($DOSPATH(x))) is then
+    # evaluated normally. Running it later would leave the outer paren
+    # behind — $DOSPATH's regex would match the inner call only, and the
+    # leftover ")" turns the whole thing into an unmatchable literal.
+    #
+    # The whole value must BE the call: a list slot turns into several
+    # slots. Embedded in a longer string there is nowhere to splice, so
+    # it stays a literal for the runnability check to report.
+    body_raw = _split_call(cmd)
+    if body_raw is not None:
+        body, *rest = (a.replace("\\,", ",")
+                       for a in re.split(r"(?<!\\),", body_raw))
+        sep = (rest[0].strip() if rest else "") or None
+        # Inner macros first, then {name} refs, then the split.
+        inner = evaluate(body.strip(), resolved, random_cache, file)
+        inner = inner if isinstance(inner, str) else " ".join(map(str, inner))
+
+        def _join(mm):
+            """A {name} in the body: a list joins, a scalar is itself."""
+            val = resolved.get(mm.group(2), mm.group(0))
+            return " ".join(map(str, val)) if isinstance(val, list) else str(val)
+
+        inner = PLACEHOLDER_RE.sub(_join, inner)
+        if inner[:1] in ('"', "'") and inner[:1] == inner[-1:]:
+            inner = inner[1:-1]    # quotes are how you write it, not content
+        return inner.split(sep) if sep else inner.split()
 
     # ---- $ENV(NAME) / $ENV(NAME, default): HOST environment read ----
     # load-time only (preprocess contract): the value is frozen from
