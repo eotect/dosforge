@@ -18,11 +18,12 @@ notes = "Win64 ABI：rcx/rdx/r8/r9 传参，第 5 个起压栈；调用方预留
 # 本模型专属工具：PE 链接器（MinGW 的 ld）。DOS 模型用 -f bin 不需要
 # 链接器，所以这些定义留在 model 里而不是 toolchain 里。
 [tools]
-ld_dir = "{sdk_tools_dir}/ld"
-mingw_lib_dir = "{sdk_tools_dir}/mingw/lib"
+mingw_dir = "{sdk_tools_dir}/mingw64/x86_64-w64-mingw32"
+mingw_bin_dir = "{mingw_dir}/bin"
+mingw_lib_dir = "{mingw_dir}/lib"
 
 [tools.ld]
-path = "{ld_dir}/ld.exe"
+path = "{mingw_bin_dir}/ld.exe"
 type = "windows"
 
 [defines]
