@@ -5,10 +5,6 @@ id = "flat"
 display_name = "Open Watcom Flat (DOS/4GW)"
 config_version = "2.0.0"
 toolchain = "openwatcom"
-library_path = "lib386\\dos"
-library_path_host = "{watcom_dir}\\{library_path}"
-library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
-runtime_lib = "clib386.lib" # add hashes after copying real files
 
 [abi]
 pointer_width = 32
@@ -16,6 +12,12 @@ return_instruction = "ret"
 extern_call_instruction = "call near"
 stack_cleanup_unit = 4
 notes = "flat 模式：单一 4G 段，32 位偏移；Watcom 寄存器传参约定；需要 DOS/4GW 或 pmode extender"
+
+[defines]
+library_path = "lib386\\dos"
+library_path_host = "{watcom_dir}\\{library_path}"
+library_path_dos = "$DOSPATH({watcom_dir}\\{library_path})"
+runtime_lib = "clib386.lib"
 
 [template]
 path = "toolchains/openwatcom/flat/template/asm_main.asm"

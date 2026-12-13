@@ -35,10 +35,10 @@ config_version = "2.0.0"
 [tools]
 # 工具实例表（type = console：host 直跑、输出进 log | gui：无输出 |
 # dos：DOSBox 内跑 | internal：builder 内建）。标量键同时是普通定义。
-sdk_drive = "d"
-work_drive = "c"
+dos_sdk_drive = "d"
+dos_work_drive = "c"
 dosbox_dir = "{sdk_tools_dir}/dosbox-x"
-dos_sdk_dir = "{sdk_drive}:"
+dos_sdk_dir = "{dos_sdk_drive}:"
 qbx_dir = "{dos_sdk_dir}/qbx71"
 
 
@@ -47,9 +47,9 @@ path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
 # 挂载是数据（用户指令）：args 模板即挂载方式，{sdk_dir}/{project_dir}
 # 等由程序注入。挂载 sdk/tools（工具目录）而不是 sdk 根目录
-args = ["-c", "mount {sdk_drive} {sdk_tools_dir}",
-        "-c", "mount {work_drive} {project_dir}",
-        "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
+        "-c", "{dos_work_drive}:"]
 
 [tools.devel]
 path = "$DOSPATH(set PATH={qbx_dir};%PATH%)"

@@ -22,9 +22,9 @@ config_version = "2.0.0"
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
 # builder 内建）。标量键同时是普通定义。
-sdk_drive = "d"
-work_drive = "c"
-dos_sdk_dir = "{sdk_drive}:"
+dos_sdk_drive = "d"
+dos_work_drive = "c"
+dos_sdk_dir = "{dos_sdk_drive}:"
 ml_dir = "{dos_sdk_dir}/masm"
 dosbox_dir = "{sdk_tools_dir}/dosbox-x"
 
@@ -35,9 +35,9 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {sdk_drive} {sdk_tools_dir}",
-        "-c", "mount {work_drive} {project_dir}",
-        "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
+        "-c", "{dos_work_drive}:"]
 
 [tools.link16]
 path = "{ml_dir}/link16.exe"

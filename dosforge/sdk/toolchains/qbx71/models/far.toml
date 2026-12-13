@@ -22,6 +22,9 @@ model_marker = "' MODEL: FAR"
 standalone_lib = "{qbx_dir}/bcl71efr.lib"
 runtime_lib = "{qbx_dir}/brt71efr.lib"
 
+[sources]
+bas_sources = ["far/template/hello.bas"]
+
 [phase_overrides]
 # /Fs = far-strings support（用户实测权威结论；不存在 /Ff 参数）
 strings_flag = "/Fs"

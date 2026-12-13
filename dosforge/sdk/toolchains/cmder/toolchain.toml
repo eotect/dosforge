@@ -19,7 +19,6 @@ display_name = "cmder DOS command executor daemon"
 config_version = "1.0.0"
 
 [path]
-tools_dir = "{pkg_tools_dir}"
 dos_work_drive = "c"
 dos_sdk_drive = "d"
 dos_work_dir = "{dos_work_drive}:"
@@ -30,7 +29,7 @@ dos_pkg_tools_dir = "{dos_pkg_drive}:"
 [tools.dosbox]
 path = "{sdk_tools_dir}/dosbox-x/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {dos_work_drive} .", "-c", "mount {dos_sdk_drive} {sdk_tools_dir}", "-c", "mount {dos_pkg_drive} {pkg_tools_dir}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
+args = ["-c", "mount {dos_work_drive} {project_dir}", "-c", "mount {dos_sdk_drive} {sdk_tools_dir}", "-c", "mount {dos_pkg_drive} {pkg_tools_dir}", "-c", "{dos_work_drive}:", "-c", "cd {dos_work_dir}"]
 
 [tools.cmder]
 path = "{dos_pkg_tools_dir}\\cmder\\cmder.exe"

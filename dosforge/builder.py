@@ -1062,7 +1062,7 @@ def load_expanded(root, sdk_dir=None):
 def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
                     sentinels, timeout, sdk_dir, tc_id, tool_types,
                     tool_tables, define_map, mapping,
-                    phases_run, passthrough=False):
+                    phases_run, passthrough=False, is_dosbox_container=None):
     """命令级执行（user directive 2026-12-13）：phase 只是命令的容器，
     每条命令独立判定是不是 DOS、独立执行、独立返回结果。
 
@@ -1111,10 +1111,13 @@ def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
             else:
                 rendered = []
                 for raw in cmd_list:
-                    first = str(raw[0]) if raw else ""
+                    # dosbox 形式只由首 token 认定（user directive 2026-12-13）：
+                    # 命令里出现 "-c" 不代表是 dosbox —— tcc 的 -c 是编译
+                    # 标志、ntvdm32 的 -c 是它自己的参数。误判会把裸工具
+                    # 命令按 "-c" 切碎，丢掉执行体本身。
                     is_dosbox_form = (
-                        first.lower() == "dosbox"
-                        or ("-c" in raw))
+                        is_dosbox_container is not None
+                        and is_dosbox_container(raw))
                     if not is_dosbox_form:
                         # 裸工具命令（如 ["wcc", "-d2", ..., "main.c"]）：
                         # 整条 = 一行脚本命令，args 不能扇出成独立命令
@@ -1697,6 +1700,29 @@ def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
                 return "host"
             return "host"
 
+        def _is_dosbox_container(raw) -> bool:
+            """首 token 是不是 dosbox 工具实例？
+
+            dosbox 形式只能靠首 token 认定（user directive 2026-12-13）：
+            命令里出现 "-c" 不代表是 dosbox —— tcc/wcc 的 -c 是编译标志，
+            ntvdm32 的 -c 是它自己的参数。首 token 已被 _expand_tool_ref
+            展开成绝对路径，所以按 tool_tables 的 path 名匹配，不能做
+            字面量 "dosbox" 比较。
+            """
+            if not isinstance(raw, list) or not raw:
+                return False
+            tok = str(raw[0])
+            for _tn, _t in tool_tables.items():
+                if not isinstance(_t, dict):
+                    continue
+                _p = str(_t.get("path", ""))
+                if not _p:
+                    continue
+                if tok == _p or Path(tok).name.lower() == Path(_p).name.lower():
+                    return _tn == "dosbox"
+            # 首 token 仍是裸名（未展开）时按名字判定
+            return Path(tok).name.lower() in ("dosbox", "dosbox.exe", "dosbox-x.exe")
+
         def _cmd_kind_legacy(raw) -> str:
             return "dos" if _phase_is_dos([raw], tools) else "host"
 
@@ -1719,6 +1745,7 @@ def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
                 tc_id=tc_id, tool_types=tool_types, tool_tables=tool_tables,
                 define_map=define_map, mapping=mapping,
                 phases_run=phases_run,
+                is_dosbox_container=_is_dosbox_container,
             )
         except CrodevError:
             # a failed phase must not leave the daemon hanging (user

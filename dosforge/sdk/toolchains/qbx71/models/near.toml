@@ -25,5 +25,5 @@ runtime_lib = "{qbx_dir}/brt71enr.lib"
 # 无 hashes 表 = 只查存在性；有 = 换/改文件即 CRODEV-ASSET-002。
 
 [sources]
-bas_sources = "near/template/hello.bas"
+bas_sources = ["near/template/hello.bas"]
 

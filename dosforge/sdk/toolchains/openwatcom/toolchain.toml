@@ -52,9 +52,9 @@ env = ["WATCOM={watcom_dir}","INCLUDE={watcom_dir}/H","LIB={watcom_dir}/lib/286/
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "gui"
-args = ["-c", "mount {sdk_drive} {sdk_tools_dir}",
-        "-c", "mount {work_drive} {project_dir}",
-        "-c", "{work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
+        "-c", "{dos_work_drive}:"]
 
 [tools.wcc]
 path = "{watcom_dir_host}/wcc.exe"
