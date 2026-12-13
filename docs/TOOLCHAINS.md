@@ -95,7 +95,7 @@ After placing tools, run:
 # Verify all declared tools exist
 dosforge verify
 
-# Smoke test each toolchain (mock kit, no real binaries needed for CI)
+# Smoke test each toolchain (mock sdk, no real binaries needed for CI)
 dosforge init test-tc201 --toolchain tc201 --model small
 cd test-tc201 && dosforge build && dosforge run
 ```

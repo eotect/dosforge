@@ -9,7 +9,7 @@
 
 ## 0. SDK 的默认位置
 
-dosforge 的 SDK（toolchain/model 定义、模板、工具）默认放在 **crodev.py 所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `kit_root` 键、命令没给 `--kit-root` 时，一切 kit 查找都落到这里。位置不合适时仍可：init 时 `--kit-root <path>` 显式指定，或在 crodev.toml 顶层写 `kit_root = "..."`（显式指定永远优先）。
+dosforge 的 SDK（toolchain/model 定义、模板、工具）默认放在 **dosforge 包所在目录的 sdk/ 子目录**。项目 crodev.toml 没有 `sdk_dir` 键、命令也没给 `--sdk` 时，一切 SDK 查找都落到这里。位置不合适时仍可：命令行给 `--sdk <path>`（全局参数，对所有命令生效），或在 crodev.toml 顶层写 `sdk_dir = "..."`（显式指定永远优先）。
 
 仓库自带的 sdk/ 已含五套 toolchain 定义（tc201: small/large、cmder: daemon、openwatcom: small/flat、masm: small、qbx71: near/far——QuickBASIC Extended 7.1）与全部模板文本资产；二进制运行库（c0s.obj/cs.lib 等）与工具可执行文件按 sdk/README.md 的说明放入即可。
 
@@ -32,14 +32,14 @@ C 启动桩（main.c → main.obj）**不再需要预先编译**：新架构的 
 ## 1. 心智模型：配置即定义空间，装载期一次定稿
 
 ```
-crodev-kit/（SDK，你搭一次）
+sdk/（SDK，你搭一次）
   sdk/toolchains/tc201/toolchain.toml        ← [tools] 表 + [phases] 种子 + [defines]
   sdk/toolchains/tc201/models/small.toml     ← ABI + 模板 + 资产（{dos_sdk_path} 引用）
   sdk/tools/tc201/lib/*                      ← c0s.obj / cs.lib（用户自备，不分 model）
   sdk/tools/nasm/nasm.exe, sdk/tools/dosbox-x/dosbox-x.exe
 
 myproj/（init 播种）
-  crodev.toml       ← init 把 kit 定义"原样播种"进项目（占位符不展开——
+  crodev.toml       ← init 把 sdk 定义"原样播种"进项目（占位符不展开——
                       展开发生在项目自己的装载期），此后用户全权
   asm_main.asm      ← 模板复制
   main.c            ← C 启动桩源（复制）
@@ -51,9 +51,9 @@ myproj/（init 播种）
 
 这意味着：`dosforge resolve` 可以输出一份**完全定稿**的 crodev.toml（所有占位符已变成具体值），保存后可直接替换原文件使用。
 
-## 2. kit 已就位：tc201 定义解读
+## 2. sdk 已就位：tc201 定义解读
 
-仓库 sdk/ 已带 tc201 定义，这一节解读它的形状（自己搭 kit 时照此结构）。
+仓库 sdk/ 已带 tc201 定义，这一节解读它的形状（自己搭 sdk 时照此结构）。
 
 ### 2.1 sdk/toolchains/tc201/toolchain.toml
 
@@ -76,10 +76,10 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-# 挂载是数据：args 模板即挂载方式，{sdk_dir}/{work_dir} 等由程序注入
-args = ["-c", "mount {sdk_drive} {sdk_dir}",
-        "-c", "mount {work_drive} {work_dir}",
-        "-c", "{work_drive}:"]
+# 挂载是数据：args 模板即挂载方式，{sdk_dir}/{project_dir} 等由程序注入
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
+        "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
 path = "{tcc_dir}/tcc.exe"                 # DOS 工具：DOSBox 内执行
@@ -193,7 +193,7 @@ cd D:\dev                       # DOS 侧路径策略：ASCII、无空格（[pat
 cd hello
 ```
 
-init 做了什么：解析 kit 配置→**播种新布局** crodev.toml（[tools] 表原样、[build.defines] 含 kit 的定义、[build.phases] 种子、[sources] 引用 {entry}/{main}）→复制模板为 asm_main.asm→复制 main.c 桩→建 .crodev/{backups,migrations}/。build/、out/ 不预建（build 时按需创建）。**播种后 crodev.toml 是你的**——想多源汇编就往 [sources].asm_sources 加文件，想改链接命令就改 [build.phases].link。
+init 做了什么：解析 sdk 配置→**播种新布局** crodev.toml（[tools] 表原样、[build.defines] 含 sdk 的定义、[build.phases] 种子、[sources] 引用 {entry}/{main}）→复制模板为 asm_main.asm→复制 main.c 桩→建 .crodev/{backups,migrations}/。build/、out/ 不预建（build 时按需创建）。**播种后 crodev.toml 是你的**——想多源汇编就往 [sources].asm_sources 加文件，想改链接命令就改 [build.phases].link。
 
 先跑体检，再构建：
 
@@ -279,7 +279,7 @@ extra_libs  = []                              # 额外库（链接时追加）
 |--------|------|----------|
 | CRODEV-PATH-001/002 | host/DOS 路径策略违规 | 项目挪到 `D:\dev` 这类纯路径下 |
 | CRODEV-CFG-003 | [build.phases] 缺失/为空 | 保留播种的 phases |
-| CRODEV-CFG-005 | toolchain/model 不存在 | 检查 kit 目录名与 --toolchain/--model 拼写 |
+| CRODEV-CFG-005 | toolchain/model 不存在 | 检查 sdk 目录名与 --toolchain/--model 拼写 |
 | CRODEV-CFG-008 | 占位符未定义 | 在 [tools]/[build.defines]/[sources] 补定义，或修正 phase |
 | CRODEV-CFG-009 | 模板头部 model_marker 缺失/不匹配 | 恢复 `; MODEL: SMALL` 首行 |
 | CRODEV-CFG-011 | init 目标已是项目 | 换目录或先删 crodev.toml |
@@ -327,22 +327,28 @@ DOS 侧脚本由 dosforge 生成并保证：开头删三个哨兵→所有输出
 
 ## 9. 命令速查
 
+`--sdk <path>` 是**全局参数**（写在子命令之前），覆盖项目的 `sdk_dir` 与默认解析链，对所有命令生效：
+
 ```
-dosforge [--json] init <dir> --toolchain <id> --model <id> --kit-root <path>
-dosforge [--json] build | clean | verify                （项目目录内执行）
-dosforge [--json] run                                   （build + run phase）
-dosforge [--json] run <tool> [args...]                  （工具启动器：dos 工具 direct argv 直连，无 timeout）
-dosforge [--json] run phase:<name>                      （运行单个 phase）
-dosforge [--dryrun] run ...                             （干跑：打印最终 argv/脚本，不执行）
-dosforge [--json] resolve                               （输出全定稿 crodev.toml）
-dosforge [--json] export <file>                         （导出全定稿配置为新 toml + schema 校验）
-dosforge [--json] list-toolchains --kit-root <path>
-dosforge [--json] list-models --toolchain <id> --kit-root <path>
-dosforge [--json] upgrade-model-config                  （刷新 [tools]/[model] 资产字段）
-dosforge [--json] migrate-model --to <id> --kit-root <path>
-dosforge [--json] migrate-toolchain --to <id> --kit-root <path>
-dosforge [--json] set <key> <value>                     （白名单：build.*/hooks.*）
+dosforge [--sdk <path>] [--json] <command> ...
+
+  init <dir> --toolchain <id> --model <id>   播种新项目（不写 sdk_dir）
+  build | clean | verify                     项目目录内执行
+  run                                        build + run phase
+  run <tool> [args...]                       工具启动器（dos 工具 direct argv 直连，无 timeout）
+  run phase:<name>                           运行单个 phase
+  --dryrun run ...                           干跑：打印最终 argv/脚本，不执行
+  resolve                                    输出全定稿 crodev.toml
+  export <file>                              导出全定稿配置为新 toml + schema 校验
+  list-toolchains                            列出 SDK 里的 toolchain
+  list-models --toolchain <id>               列出该 toolchain 的 model
+  upgrade-model-config                       刷新 [tools]/[model] 资产字段
+  migrate-model --to <id>                    迁移 model
+  migrate-toolchain --to <id>                迁移 toolchain
+  set <key> <value>                          白名单：build.*/hooks.*
 ```
+
+例：`dosforge --sdk D:/my-sdk init myproj --toolchain tc201 --model small`
 
 `--json` 输出机器可读文档（`{"ok": true/false, ...}`，错误含 code/message/hint，用户绝对路径不外泄），适合编辑器任务集成。
 
@@ -351,5 +357,5 @@ dosforge [--json] set <key> <value>                     （白名单：build.*/h
 - **别改 DS/SS**、**ret/retf 与模型匹配**、**cdecl 清栈**——这三条是所有 TC+NASM 混编问题的 90%。
 - 想用更多 C 库函数（puts、scanf…）：同样 `extern _<name>`，cdecl 传参清栈即可；参数个数变化时清栈字节数跟着变。
 - 想让 main 拿到返回值：契约 §8.3 规定 asm_main 用 ret 返回控制权，不承担返回值协议——需要返回值时写进约定内存位置，属于新需求（加 ADR）。
-- kit 是分发物：拷给同事 = 整个工具链环境拷走；项目里只有 crodev.toml + 你的源码。
-- kit 配置变动后项目**不受影响**（播种是原样快照）；想吸收 kit 的新定义跑 `upgrade-model-config`（只刷新 [tools]/[model] 的 kit 来源字段，你的 [build.phases]/[sources] 不动）。
+- sdk 是分发物：拷给同事 = 整个工具链环境拷走；项目里只有 crodev.toml + 你的源码。
+- sdk 配置变动后项目**不受影响**（播种是原样快照）；想吸收 sdk 的新定义跑 `upgrade-model-config`（只刷新 [tools]/[model] 的 sdk 来源字段，你的 [build.phases]/[sources] 不动）。

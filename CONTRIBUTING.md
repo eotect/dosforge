@@ -13,7 +13,7 @@ python -m venv .venv
 ## Running Tests
 
 ```bash
-# Full test suite (mock kit, no real DOSBox/Turbo C needed)
+# Full test suite (mock sdk, no real DOSBox/Turbo C needed)
 .venv\Scripts\python -m pytest tests/ -q
 
 # T-12 zero-hardcode check
@@ -50,7 +50,7 @@ Run `dosforge list-toolchains` to verify discovery, then `init` + `build` with t
 ## Submitting Changes
 
 1. Fork, branch from `main`
-2. Write tests for new behavior (mock kit drives full pipeline)
+2. Write tests for new behavior (mock sdk drives full pipeline)
 3. `pytest tests/ -q` + `python scripts/check_no_hardcode.py` must pass
 4. English commit message + `Co-Authored-By: glm-5.3-flash` trailer
 5. Open PR against `main`

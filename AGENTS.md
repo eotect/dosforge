@@ -13,8 +13,8 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 - 汇编器 Windows 原生运行；编译/链接固定走 DOSBox-X。**build 走脚本**（Python 生成 .bat：命令 + `>> build.log` 输出捕获 + sentinel + `exit 0` 自动退出；DOS 只有单流重定向，无 `2>&1`）；**run 直连**（dos 工具 direct argv：命令直接作为 dosbox `-c` 参数，无脚本、无 sentinel、**无 timeout**）。
 - 成败判定只看哨兵文件（build.ok / build.err / exitcode.txt），绝不依赖 DOSBox 退出码或 stdout。
 - **命令级判定**：phase 里启动 dosbox / dos 工具的命令走脚本；write_file / cmder_ctrl（internal）builder 内建执行不进脚本；windows 工具 host 直跑。dosbox 是容器——无论声明什么 type，build 里启动它 = DOS 语义。
-- main.c 固定为只 `call asm_main` 的启动桩；新架构下由 compile phase 在 build 时现编（不再预编译进 kit）。
-- **装载期求值**：crodev.toml 的定义自上而下依次展开、一次定稿；`crodev resolve` 输出全定稿配置（可替换原文件）。
+- main.c 固定为只 `call asm_main` 的启动桩；新架构下由 compile phase 在 build 时现编（不再预编译进 sdk）。
+- **装载期求值**：crodev.toml 的定义自上而下依次展开、一次定稿；`dosforge resolve` 输出全定稿配置（可替换原文件）。
 - **段顺序（三层规则，user directive 2026-12-13）**：定义命名空间按以下三层顺序收集，不依赖配置文件的物理段顺序——
   1. **强制在前**（按此顺序）：`[project]` `[toolchain]` `[model]` `[path]` `[tools]` `[sources]`——基础标量与工具/源清单，被后续段的模板引用。
   2. **强制在后**（按此顺序）：`[defines]` `[build]`——定义段与构建段消费前面所有段的值；`[build]` 最后（其 `[build.phases]` 引用 `[defines]` 的模板）。
@@ -22,7 +22,7 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 
   单遍展开只能引用更早收集的名字；模板引用 `{obj_dir}`/`{output}` 等 `[build]` 标量时，定义必须放 `[build.defines]`（在 `[build]` 标量之后收集）。
 - **[tools] = 工具实例表兼定义空间**：type = windows/dos/internal 决定执行方式与路径转换；[tools.X].path 隐式注册定义 X。
-- crodev.toml 是项目唯一配置源，init 播种新布局后**用户全权**；upgrade-model-config 只刷新 [tools]/[model] 的 kit 来源字段。
+- crodev.toml 是项目唯一配置源，init 播种新布局后**用户全权**；upgrade-model-config 只刷新 [tools]/[model] 的 sdk 来源字段。
 
 ## 硬性约束（§15）
 
@@ -44,7 +44,7 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 ## 构建与测试
 
 ```bash
-.venv\Scripts\python -m pytest tests/ -q          # T-01~T-12 全绿（mock kit 驱动）
+.venv\Scripts\python -m pytest tests/ -q          # T-01~T-12 全绿（mock sdk 驱动）
 .venv\Scripts\python scripts/check_no_hardcode.py # T-12（exit 0 = 通过；注释里的字面量也算）
 ```
 
@@ -55,5 +55,6 @@ Windows 端 DOS 汇编开发工作台：Python 3.10+ CLI 编排 NASM 汇编（Wi
 ## 环境注意
 
 - 仅支持 Windows 10/11 x64；DOS 侧路径策略默认 ASCII / 无空格（[path.dos]）。
+- **DOS 源文件必须是 CRLF**（`.asm`/`.c`/`.h`/`.bas`/`.bat`）：DOS 工具链（tcc/wcc/ml/nasm/bc）不认裸 LF，且这些模板会被 `init` 原样拷进项目。`.gitattributes` 已把这几类钉成 `eol=crlf`（host 侧 `.py`/`.toml`/`.md`/`.json`/`.sh` 保持 LF）。批量改文件时不要用会写 LF 的工具覆盖它们。
 - Python 3.10+（标准库 only + pytest）；Turbo C / OpenWatcom / NASM / DOSBox-X 由用户自备，工具只读其路径，不分发本体。
 - 宿主 shell 的 `-c` 内层命令必须加引号 + 反斜杠（cmd 的 copy 拒绝正斜杠路径、bat 的 %~2 会拆散无引号参数）。
