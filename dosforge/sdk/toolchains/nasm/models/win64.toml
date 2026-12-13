@@ -15,6 +15,21 @@ extern_call_instruction = "call"
 stack_cleanup_unit = 8
 notes = "Win64 ABI：rcx/rdx/r8/r9 传参，第 5 个起压栈；调用方预留 32 字节 shadow space 并保持 rsp 16 字节对齐"
 
+# 本模型专属工具：PE 链接器（MinGW 的 ld）。DOS 模型用 -f bin 不需要
+# 链接器，所以这些定义留在 model 里而不是 toolchain 里。
+[tools]
+ld_dir = "{sdk_tools_dir}/ld"
+mingw_lib_dir = "{sdk_tools_dir}/mingw/lib"
+
+[tools.ld]
+path = "{ld_dir}/ld.exe"
+type = "windows"
+
+[defines]
+# 只链 kernel32（GetStdHandle/WriteFile/ExitProcess），不拉 C 运行时。
+# 换 MinGW 版本时只改这一行。
+kernel32_lib = "{mingw_lib_dir}/libkernel32.a"
+
 [sources]
 asm_sources = ["win64/template/main.asm"]
 

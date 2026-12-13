@@ -11,19 +11,13 @@ dos_work_drive = "c"
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
 # builder 内建）。标量键同时是普通定义（dosbox_dir 等可被引用）。
+# 只放本 toolchain 所有模型共用的工具；模型专属的（如 win64 的 ld）
+# 定义在该 model 自己的 [tools] 里。
 dosbox_dir = "{sdk_tools_dir}/dosbox-x"
 nasm_dir = "{sdk_tools_dir}/nasm"
-ld_dir = "{sdk_tools_dir}/ld"
-mingw_lib_dir = "{sdk_tools_dir}/mingw/lib"
 
 [tools.nasm]
 path = "{nasm_dir}/nasm.exe"
-type = "windows"
-
-# PE 链接器（MinGW 的 ld）。windows 模型用它把 -f win64 的 COFF 目标
-# 链成 PE32+；DOS 模型用 -f bin 不需要链接器。
-[tools.ld]
-path = "{ld_dir}/ld.exe"
 type = "windows"
 
 [tools.dosbox]
@@ -32,11 +26,6 @@ type = "windows"
 args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
         "-c", "mount {dos_work_drive} .",
         "-c", "{dos_work_drive}:"]
-
-[defines]
-# Win64 模型的导入库：只链 kernel32（GetStdHandle/WriteFile/ExitProcess），
-# 不拉 C 运行时。换 MinGW 版本时只改这一行。
-kernel32_lib = "{mingw_lib_dir}/libkernel32.a"
 
 [sources]
 asm_sources = ["template/main.asm"]
