@@ -1,0 +1,36 @@
+# MinGW-w64 console model — native x86_64 PE, dynamically linked against
+# msvcrt but self-contained for its own runtime (-static).
+#
+# Win64 ABI: first four integer/pointer args in rcx/rdx/r8/r9, the rest on
+# the stack; the caller reserves 32 bytes of shadow space. gcc handles all
+# of that, so this model has no hand-written asm — it exists to prove the
+# toolchain produces a runnable Windows binary.
+id = "console"
+display_name = "MinGW-w64 console (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI：rcx/rdx/r8/r9 传参，第 5 个起压栈，调用方预留 32 字节 shadow space；gcc 全权处理"
+
+[template]
+path = "toolchains/mingw64/console/template/main.c"
+model_marker = "MODEL: CONSOLE"
+
+[sources]
+c_sources = ["console/template/main.c"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+build = [["gcc", "{c_flags}", "{#c_sources}", "-o", "{output}"]]
+run = [["{output}"]]

@@ -1,0 +1,75 @@
+# MinGW-w64 toolchain definition.
+#
+# 在 host 上直接产出 Windows 原生 PE 程序（x86_64）：gcc 一次完成
+# 编译 + 汇编 + 链接，不需要 DOSBox。这是 dosforge 里少见的纯 host
+# 工具链——工具全是 type = "windows"，没有任何 dos 阶段。
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+#
+# 目录布局假设（真实 MinGW-w64 发行版的样子，软链或实体皆可）：
+#   {sdk_tools_dir}/mingw64/bin/gcc.exe
+#   {sdk_tools_dir}/mingw64/x86_64-w64-mingw32/lib/...
+# 换发行版（mingw-builds / MSYS2 / WinLibs）时只改 [tools] 里的
+# mingw_dir 一行。
+
+id = "mingw64"
+display_name = "MinGW-w64 (x86_64)"
+config_version = "1.0.0"
+
+[tools]
+# 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
+# builder 内建）。标量键同时是普通定义（mingw_bin_dir 等可被引用）。
+#
+# 只放所有模型共用的工具；模型专属的（如某个 model 要额外的 ar/objcopy）
+# 定义在该 model 自己的 [tools] 里。
+mingw_dir = "{sdk_tools_dir}/mingw64"
+mingw_bin_dir = "{mingw_dir}/bin"
+mingw_target_dir = "{mingw_dir}/x86_64-w64-mingw32"
+mingw_lib_dir = "{mingw_target_dir}/lib"
+mingw_include_dir = "{mingw_target_dir}/include"
+
+[tools.gcc]
+path = "{mingw_bin_dir}/gcc.exe"
+type = "windows"
+
+[tools.gxx]
+path = "{mingw_bin_dir}/g++.exe"
+type = "windows"
+
+[tools.ar]
+path = "{mingw_bin_dir}/ar.exe"
+type = "windows"
+
+[sources]
+c_sources = ["template/main.c"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+# 编译选项：单条命令直接从 .c 出 .exe，所以 gcc 自己管目标文件，
+# 不需要 assemble/compile 分离的中间步骤。
+#   -O2        常规优化
+#   -Wall      警告全开（编译期反馈，不影响产物）
+#   -static    libgcc/libstdc++ 静态链接，产物不依赖 MinGW 的 DLL
+c_flags = "-O2 -Wall -static"
+gcc_cmd = "{gcc} {c_flags}"
+
+[build.phases]
+build = [["gcc", "{c_flags}", "{#c_sources}", "-o", "{output}"]]
+run = [["{output}"]]
