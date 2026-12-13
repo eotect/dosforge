@@ -1,7 +1,7 @@
 schema_version = "2.0"
 
 [project]
-name = "hellon"
+name = "nasmdos"
 description = ""
 tool_version = "0.1.0"
 
@@ -53,5 +53,4 @@ exitcode = "exitcode.txt"
 
 [build.phases]
 assemble = [["nasm", "-f", "bin", "{#asm_sources}", "-o", "{output}"]]
-run = [["ntvdm32","-c","{output}"]]
-
+run = [["ntvdm32", "-c", "{output}"]]

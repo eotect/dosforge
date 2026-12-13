@@ -36,7 +36,8 @@
           "enum": [
             16,
             20,
-            32
+            32,
+            64
           ]
         },
         "return_instruction": {

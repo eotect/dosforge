@@ -1,0 +1,33 @@
+# NASM Win64 console model — PE32+ executable, no C runtime.
+# `-f win64` assembles a COFF object; `ld` links it against kernel32 only,
+# with _start as the entry point and the console subsystem selected.
+# Calls into the Win64 ABI directly: rcx/rdx/r8/r9 then the stack, with
+# 32 bytes of shadow space reserved by the caller.
+id = "win64"
+display_name = "Nasm Win64 console"
+config_version = "1.0.0"
+toolchain = "nasm"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI：rcx/rdx/r8/r9 传参，第 5 个起压栈；调用方预留 32 字节 shadow space 并保持 rsp 16 字节对齐"
+
+[sources]
+asm_sources = ["win64/template/main.asm"]
+
+[build]
+obj_dir = "build"
+output = "out/{project_name}.exe"
+log = "build/build.log"
+timeout_seconds = 60
+
+[build.phases]
+assemble = [["nasm", "-f", "win64", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+link = [
+  ["ld", "-o", "{output}", "{obj_dir}/main.obj", "{kernel32_lib}",
+   "--entry=_start", "--subsystem=console"],
+]
+run = [["{output}"]]

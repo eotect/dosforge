@@ -884,6 +884,11 @@ def _run_phase(
                 # expansion): the fake itself writes no sentinel — the
                 # builder writes build.ok on success (mock-sdk contract)
                 (build_dir / "build.ok").write_text("", encoding="utf-8")
+            elif result.returncode == 0:
+                # plain native host command (e.g. a Win32 exe run phase):
+                # no DOS script, so nothing else writes the sentinel —
+                # the verdict at the end still reads build.ok
+                (build_dir / "build.ok").write_text("", encoding="utf-8")
             elif result.returncode != 0:
                 if is_host_fake:
                     (build_dir / "build.err").write_text(
