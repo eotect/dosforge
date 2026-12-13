@@ -77,3 +77,7 @@ tools/*/CMDER/
 
 # local broken-file backup (debugging leftover)
 *.broken
+
+# PyPI upload credentials (never commit a real token)
+.pypirc
+.pypirc.example
