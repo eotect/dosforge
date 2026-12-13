@@ -25,8 +25,8 @@ id = "tc201"
 config_version = "2.0.0"
 
 [tools]
-dosbox_dir = "{sdk_tools}/dosbox-x"
-nasm_dir = "{sdk_tools}/nasm"
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
 tcc_dir = "{dos_tools_path}\\tc201"
 
 [tools.nasm]
@@ -36,7 +36,7 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_tools_drive} {sdk_tools}",
+args = ["-c", "mount {dos_tools_drive} {sdk_tools_dir}",
         "-c", "mount {dos_work_drive} .",
         "-c", "{dos_work_drive}:"]
 
@@ -82,7 +82,7 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-c_flags = "-ms"
+c_flags = "-ms -c"
 asm_cmd = "{nasm} -f obj"
 c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
 asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\.asm$/,.obj)"
@@ -96,9 +96,8 @@ post_build = ""
 
 [build.phases]
 assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
-compile = [["dosbox", "-c", "{c_cmd} {#c_sources}"]]
+compile = [["tcc", "{c_flags} -n{obj_dir} {#c_sources}"]]
 link = [
 ["write_file", "--dos", "--ansi", "{link_rsp}", "$DOSPATH({link_files})"],
-["dosbox", "-c", "{tlink} @{link_rsp}"],
-["ntvdm32","-c","{output}"],
+["tlink","@{link_rsp}"],
 ]

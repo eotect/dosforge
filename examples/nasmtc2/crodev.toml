@@ -17,7 +17,7 @@ config_version = "1.0.0"
 #   {work_dir}   = 项目根的 host 绝对路径（mount 的源）
 #   {sdk_path}   = sdk 根的 host 绝对路径（同 {sdk_dir}，host 视角别名）
 dos_sdk_drive = "d"
-dos_sdk_path = "{dos_sdk_drive}:/"
+dos_sdk_path = "{dos_sdk_drive}:"
 dos_work_drive = "c"
 
 [path.default]
@@ -37,8 +37,8 @@ id = "tc201"
 config_version = "1.0.0"
 
 [tools] #也是定义
-dosbox_dir = "{sdk_tools}/dosbox-x"
-nasm_dir = "{sdk_tools}/nasm"
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
 tcc_dir = "{dos_sdk_path}\\tc201"
 # 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
 # 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
@@ -50,8 +50,8 @@ type = "windows"
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
-        "-c", "mount {dos_work_drive} .",
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
         "-c", "{dos_work_drive}:"]
 
 [tools.tcc]
@@ -67,6 +67,10 @@ type = "dos"
 c_flags = "-ms"
 start_obj = "{tcc_dir}/lib/c0s.obj"
 runtime_lib = "{tcc_dir}/lib/cs.lib"
+
+[sources]
+asm_sources = ["{entry}","liba.asm", "libb.asm", "libc.asm"]
+c_sources = ["{main}","f1.c","f2.c"]
 
 [build]
 entry = "asm_main.asm"
@@ -85,18 +89,15 @@ exitcode = "exitcode.txt"
 [build.defines]
 asm_cmd = "{nasm} -f obj"
 c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)" # $BUILD(LISTORSTRING,SEP,PREFIX,FIND,REPLACE)
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
+link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
+link_rsp = "{obj_dir}/link.rsp"
 
 [build.hooks]
 pre_build = ""
 post_build = ""
 
-[sources]
-asm_sources = ["{entry}","liba.asm", "libb.asm", "libc.asm"]
-asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)" # $BUILD(LISTORSTRING,SEP,PREFIX,FIND,REPLACE)
-c_sources = ["{main}","f1.c","f2.c"]
-c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
-link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
-link_rsp = "{obj_dir}/link.rsp"
 
 [build.phases]
 assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]

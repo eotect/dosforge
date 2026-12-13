@@ -28,7 +28,7 @@ config_version = "2.0.0"
 [tools]
 watcom_dir = "{dos_tools_path}\\watcom"
 watcom_bin_dir = "{watcom_dir}\\binw"
-dosbox_dir = "{sdk_tools}/dosbox-x"
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
 
 [tools.wasm]
 path = "{watcom_bin_dir}\\wasm.exe"
@@ -40,7 +40,7 @@ env = ["WATCOM={watcom_dir}", "INCLUDE={watcom_dir}\\H", "LIB={watcom_dir}\\lib\
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "gui"
 args = [
-  "-c", "mount {dos_tools_drive} {sdk_tools}",
+  "-c", "mount {dos_tools_drive} {sdk_tools_dir}",
   "-c", "mount {dos_work_drive} {project_dir}",
   "-c", "{dos_work_drive}:",
   "-c", "cd \\"

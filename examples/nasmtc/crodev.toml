@@ -5,75 +5,77 @@ name = "nasmtc"
 description = ""
 tool_version = "0.1.0"
 
+[toolchain]
+id = "tc201"
+config_version = "2.0.0"
+
+[model]
+id = "small"
+display_name = "Turbo C Small"
+config_version = "2.0.0"
+
 [path]
 dos_sdk_drive = "d"
-dos_sdk_path = "{dos_sdk_drive}:/"
+dos_sdk_path = "{dos_sdk_drive}:"
 dos_work_drive = "c"
 
 [path.default]
-# host（Windows）侧路径策略
 require_ascii = false
 require_short = false
 forbid_spaces = false
-root = "{sdk_path}"
+root = "{sdk_dir}"
 
 [path.dos]
-# DOS 侧路径策略（8.3 / ASCII / 无空格）
 require_ascii = true
 require_short = false
 forbid_spaces = true
 root = "{dos_sdk_drive}:\\"
 
+[tools]
+dosbox_dir = "{sdk_tools_dir}/dosbox-x"
+nasm_dir = "{sdk_tools_dir}/nasm"
+tcc_dir = "{dos_sdk_path}\\tc201"
 
-[toolchain]
-id = "tc201"
-config_version = "1.0.0"
-
-[tools] #也是定义
-dosbox_dir = "{sdk_tools}/dosbox-x"
-nasm_dir = "{sdk_tools}/nasm"
-tcc_dir = "{dos_sdk_path}/tc201"
-# 工具实例表：type = "windows"（host 直跑）| "dos"（DOSBox 内跑）。
-# 程序按 phase 第一个 token 查此表决定执行方式与路径转换。
-
-[tools.nasm] 
-path = "{nasm_dir}/nasm.exe" #隐式定义了nasm = nasm.path
+[tools.nasm]
+path = "{nasm_dir}/nasm.exe"
 type = "windows"
 
 [tools.dosbox]
 path = "{dosbox_dir}/dosbox-x.exe"
 type = "windows"
-args = ["-c", "mount {dos_sdk_drive} {sdk_tools}",
-        "-c", "mount {dos_work_drive} .",
-        "-c", "{dos_work_drive}:"]
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}", "-c", "mount {dos_work_drive} .", "-c", "{dos_work_drive}:"]
+
+[tools.devel]
+path = "set PATH={tcc_dir};%PATH%"
+type = "dos"
 
 [tools.tcc]
-path = "{tcc_dir}/tcc.exe"
+path = "{tcc_dir}\\tcc.exe"
 type = "dos"
 
 [tools.tlink]
-path = "{tcc_dir}/tlink.exe"
+path = "{tcc_dir}\\tlink.exe"
 type = "dos"
 
-[model]
-id = "small"
-config_version = "1.0.0"
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
+#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
+
+[sources]
+c_sources = ["main.c"]
+extra_libs = []
+asm_sources = ["asm_main.asm"]
 
 [defines]
 c_flags = "-ms"
-link_flags = ""
-start_obj = "{tcc_dir}/lib/c0s.obj"
-runtime_lib ="{tcc_dir}/lib/cs.lib"
+
+[assets]
 
 [build]
-entry = "asm_main.asm"
-main_src = "main.c"
 obj_dir = "build"
-out_dir = "out"
-main_obj = "{obj_dir}/main.obj"
-obj = "{obj_dir}/asm_main.obj"
-output = "{out_dir}/hello.exe"
-log = "{obj_dir}/build.log"
+output = "out/app.exe"
+log = "build/build.log"
 timeout_seconds = 60
 
 [build.sentinels]
@@ -82,15 +84,16 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-compile_cmd = "{tcc} {c_flags} -c -n{obj_dir} {main_src}"
-link_cmd = "{tlink} {link_flags} {start_obj}+{main_obj}+{obj},{output},,{runtime_lib}"
-
-[build.hooks]
-pre_build = ""
-post_build = ""
+asm_cmd = "{nasm} -f obj"
+c_flags = "-ms"
+c_cmd = "{tcc} {c_flags} -c -n{obj_dir}"
+asm_objects = "$BUILD({asm_sources},+,{obj_dir},/\\.asm$/,.obj)"
+c_objects = "$BUILD({c_sources},+,{obj_dir},/\\.c$/,.obj)"
+start_obj = "{dos_sdk_path}/tc201/lib/c0s.obj"
+runtime_lib = "{dos_sdk_path}/tc201/lib/cs.lib"
+link_files = "{start_obj}+{asm_objects}+{c_objects},{output},,{runtime_lib}"
 
 [build.phases]
-assemble = [["nasm", "-f", "obj", "{entry}", "-o", "{obj}"]]
-compile = [["dosbox", "-c", "{compile_cmd}"]]
-link = [["dosbox", "-c", "{link_cmd}"]]
-run = [["dosbox", "-c", "{output}"]]
+assemble = [["nasm", "-f", "obj", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+compile = [["dosbox", "-c", "{c_cmd} {#c_sources}"]]
+link = [["write_file", "--dos", "--ansi", "{obj_dir}/link{xxx}.rsp", "$DOSPATH({link_files})"], ["dosbox", "-c", "{tlink} @{obj_dir}/link{xxx}.rsp"]]
