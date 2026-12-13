@@ -1,17 +1,17 @@
 schema_version = "2.0"
 
 [project]
-name = "mingw_hello"
+name = "mingw_gpp_hello"
 description = ""
 tool_version = "0.1.0"
 
 [toolchain]
-id = "mingw64"
+id = "mingw64-gpp"
 config_version = "1.0.0"
 
 [model]
 id = "console"
-display_name = "MinGW-w64 console (x86_64)"
+display_name = "MinGW-w64 g++ console (x86_64)"
 config_version = "1.0.0"
 
 [tools]
@@ -21,16 +21,8 @@ mingw_target_dir = "{mingw_dir}/x86_64-w64-mingw32"
 mingw_lib_dir = "{mingw_target_dir}/lib"
 mingw_include_dir = "{mingw_target_dir}/include"
 
-[tools.gcc]
-path = "{mingw_bin_dir}/gcc.exe"
-type = "windows"
-
 [tools.gxx]
 path = "{mingw_bin_dir}/g++.exe"
-type = "windows"
-
-[tools.ar]
-path = "{mingw_bin_dir}/ar.exe"
 type = "windows"
 
 # [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
@@ -39,7 +31,7 @@ type = "windows"
 #   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
 
 [sources]
-c_sources = ["main.c"]
+cxx_sources = ["main.cxx"]
 
 [build]
 obj_dir = "build"
@@ -54,9 +46,8 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-c_flags = "-O2 -Wall -static"
-gcc_cmd = "{gcc} {c_flags}"
+cxx_flags = "-O2 -Wall -static-libstdc++ -static-libgcc"
 
 [build.phases]
-build = [["gcc", "{c_flags}", "{#c_sources}", "-o", "{output}"]]
+build = [["gxx", "{cxx_flags}", "{#cxx_sources}", "-o", "{output}"]]
 run = [["{output}"]]

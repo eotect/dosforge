@@ -2,12 +2,17 @@
 # nasm / bc) choke on bare LF, and these files are copied verbatim into
 # DOS projects by `dosforge init`.
 #
+# .s / .cxx cover the GNU-assembler and C++ toolchains, whose templates
+# follow the same copy-verbatim rule.
+#
 # Everything else is left alone: git stores what is in the working tree,
 # so editing a .py file no longer triggers a line-ending rewrite.
 *.asm   text eol=crlf
 *.ASM   text eol=crlf
+*.s     text eol=crlf
 *.c     text eol=crlf
 *.h     text eol=crlf
+*.cxx   text eol=crlf
 *.bas   text eol=crlf
 *.BAS   text eol=crlf
 *.bat   text eol=crlf

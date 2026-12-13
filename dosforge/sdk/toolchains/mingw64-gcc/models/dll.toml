@@ -1,0 +1,38 @@
+# gcc dll model — shared library PE, no main().
+# -shared emits a DLL; symbols marked __declspec(dllexport) land in the
+# export table. No `run` phase: a library cannot be executed directly.
+id = "dll"
+display_name = "MinGW-w64 gcc dll (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gcc"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI；入口是 DllMain（进程加载时调用）；导出符号用 __declspec(dllexport)"
+
+[template]
+path = "toolchains/mingw64-gcc/dll/template/main.c"
+model_marker = "MODEL: DLL"
+
+[sources]
+c_sources = ["dll/template/main.c"]
+
+[defines]
+# -shared 产出 DLL（PE 动态库）
+dll_flags = "-shared"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.dll"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+build = [["gcc", "{c_flags}", "{dll_flags}", "{#c_sources}", "-o", "{output}"]]
+# 空列表显式清掉 toolchain 继承来的 run：.dll 不能直接执行
+# （合并是深合并，不写就继承 toolchain 的）。
+run = []

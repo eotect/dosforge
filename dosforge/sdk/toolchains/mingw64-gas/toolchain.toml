@@ -1,0 +1,70 @@
+# MinGW-w64 gas toolchain definition (GNU assembler, AT&T syntax).
+#
+# 与其他两个 toolchain 共享同一个 tools/mingw64 目录，只是入口程序不同：
+#   mingw64-gcc  → gcc.exe  编译 C
+#   mingw64-gpp  → g++.exe  编译 C++
+#   mingw64-gas  → as.exe + ld.exe  纯汇编，不经 C 编译器
+#
+# 注意 as 用的是 AT&T 语法（不是 NASM 语法）：操作数顺序是
+# src, dst；寄存器带 % 前缀；立即数带 $ 前缀。见各模板头部。
+#
+# 汇编 + 链接是两步：as 产出 COFF 目标，ld 链接并选子系统。
+# ld 需要显式给导入库（libkernel32.a / libuser32.a）和入口点。
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+
+id = "mingw64-gas"
+display_name = "MinGW-w64 gas (GNU as, x86_64)"
+config_version = "1.0.0"
+
+[tools]
+mingw_dir = "{sdk_tools_dir}/mingw64"
+mingw_bin_dir = "{mingw_dir}/bin"
+mingw_target_dir = "{mingw_dir}/x86_64-w64-mingw32"
+mingw_lib_dir = "{mingw_target_dir}/lib"
+mingw_include_dir = "{mingw_target_dir}/include"
+
+[tools.gas]
+path = "{mingw_bin_dir}/as.exe"
+type = "windows"
+
+[tools.ld]
+path = "{mingw_bin_dir}/ld.exe"
+type = "windows"
+
+[defines]
+# gas 的通用汇编选项：--64 强制 64 位模式
+gas_flags = "--64"
+# 链接时总要的导入库：进程退出（ExitProcess）在内核里
+kernel32_lib = "{mingw_lib_dir}/libkernel32.a"
+# 入口点符号：模板都用 _start
+entry_point = "_start"
+
+[sources]
+asm_sources = ["template/main.s"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.phases]
+assemble = [["gas", "{gas_flags}", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+link = [
+  ["ld", "-o", "{output}", "{obj_dir}/main.obj", "{kernel32_lib}",
+   "--entry={entry_point}", "--subsystem=console"],
+]
+run = [["{output}"]]

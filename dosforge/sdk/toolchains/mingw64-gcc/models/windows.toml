@@ -1,0 +1,40 @@
+# gcc windows model — Win32 GUI PE, no console window.
+# -mwindows selects the GUI subsystem and pulls in the standard Win32
+# libraries (user32, gdi32, comdlg32, ...); no extra -l flags needed.
+# There is no `run` phase: a GUI program blocks until the user closes it,
+# and capturing its output makes no sense.
+id = "windows"
+display_name = "MinGW-w64 gcc windows (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gcc"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI；入口是 WinMain（GUI 子系统），不分配控制台"
+
+[template]
+path = "toolchains/mingw64-gcc/windows/template/main.c"
+model_marker = "MODEL: WINDOWS"
+
+[sources]
+c_sources = ["windows/template/main.c"]
+
+[defines]
+# -mwindows 同时设定 GUI 子系统并链接 Win32 库
+win_flags = "-mwindows"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+build = [["gcc", "{c_flags}", "{win_flags}", "{#c_sources}", "-o", "{output}"]]
+# 空列表显式清掉 toolchain 继承来的 run：GUI 程序会阻塞到用户关窗口，
+# 在构建流水线里跑它没有意义（合并是深合并，不写就继承 toolchain 的）。
+run = []

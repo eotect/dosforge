@@ -1,0 +1,44 @@
+# gas windows model — Win32 GUI PE, no console window.
+# Needs user32 on top of kernel32 (MessageBoxA lives there), and
+# --subsystem=windows so Windows does not allocate a console.
+# No `run` phase: a GUI program blocks until the user closes it.
+id = "windows"
+display_name = "MinGW-w64 gas windows (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gas"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI；GUI 子系统（--subsystem=windows），不分配控制台"
+
+[template]
+path = "toolchains/mingw64-gas/windows/template/main.s"
+model_marker = "MODEL: WINDOWS"
+
+[sources]
+asm_sources = ["windows/template/main.s"]
+
+[defines]
+# GUI 子系统 + 额外的导入库
+win_subsystem = "--subsystem=windows"
+user32_lib = "{mingw_lib_dir}/libuser32.a"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+assemble = [["gas", "{gas_flags}", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+link = [
+  ["ld", "-o", "{output}", "{obj_dir}/main.obj",
+   "{kernel32_lib}", "{user32_lib}",
+   "--entry={entry_point}", "{win_subsystem}"],
+]
+# 空列表显式清掉 toolchain 继承来的 run（深合并，不写就继承）。
+run = []

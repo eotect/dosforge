@@ -1,0 +1,30 @@
+# g++ console model — native x86_64 console PE.
+id = "console"
+display_name = "MinGW-w64 g++ console (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gpp"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI：rcx/rdx/r8/r9 传参，第 5 个起压栈，调用方预留 32 字节 shadow space；g++ 全权处理"
+
+[template]
+path = "toolchains/mingw64-gpp/console/template/main.cxx"
+model_marker = "MODEL: CONSOLE"
+
+[sources]
+cxx_sources = ["console/template/main.cxx"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+build = [["gxx", "{cxx_flags}", "{#cxx_sources}", "-o", "{output}"]]
+run = [["{output}"]]

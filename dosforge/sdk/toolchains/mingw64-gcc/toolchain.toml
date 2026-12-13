@@ -1,8 +1,13 @@
-# MinGW-w64 toolchain definition.
+# MinGW-w64 gcc toolchain definition (C).
 #
-# 在 host 上直接产出 Windows 原生 PE 程序（x86_64）：gcc 一次完成
-# 编译 + 汇编 + 链接，不需要 DOSBox。这是 dosforge 里少见的纯 host
-# 工具链——工具全是 type = "windows"，没有任何 dos 阶段。
+# host 上直接产出 Windows 原生 PE（x86_64）：gcc 一次完成编译 + 汇编 +
+# 链接，不需要 DOSBox。所有工具 type = "windows"，没有任何 dos 阶段。
+#
+# 与其他两个 toolchain（mingw64-gas / mingw64-gpp）共享同一个
+# tools/mingw64 目录——它们只是入口程序不同：
+#   mingw64-gcc  → gcc.exe  编译 C
+#   mingw64-gpp  → g++.exe  编译 C++
+#   mingw64-gas  → as.exe + ld.exe  纯汇编，不经 C 编译器
 #
 # 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）。
 #
@@ -15,19 +20,18 @@
 # 目录布局假设（真实 MinGW-w64 发行版的样子，软链或实体皆可）：
 #   {sdk_tools_dir}/mingw64/bin/gcc.exe
 #   {sdk_tools_dir}/mingw64/x86_64-w64-mingw32/lib/...
-# 换发行版（mingw-builds / MSYS2 / WinLibs）时只改 [tools] 里的
-# mingw_dir 一行。
+# 换发行版（mingw-builds / MSYS2 / WinLibs）时只改 mingw_dir 一行。
 
-id = "mingw64"
-display_name = "MinGW-w64 (x86_64)"
+id = "mingw64-gcc"
+display_name = "MinGW-w64 gcc (C, x86_64)"
 config_version = "1.0.0"
 
 [tools]
 # 工具实例表（type = windows：host 直跑 | dos：DOSBox 内跑 | internal：
 # builder 内建）。标量键同时是普通定义（mingw_bin_dir 等可被引用）。
 #
-# 只放所有模型共用的工具；模型专属的（如某个 model 要额外的 ar/objcopy）
-# 定义在该 model 自己的 [tools] 里。
+# 只放三个模型共用的工具；模型专属的（windres 图标资源等）定义在该
+# model 自己的 [tools] 里。
 mingw_dir = "{sdk_tools_dir}/mingw64"
 mingw_bin_dir = "{mingw_dir}/bin"
 mingw_target_dir = "{mingw_dir}/x86_64-w64-mingw32"
@@ -36,14 +40,6 @@ mingw_include_dir = "{mingw_target_dir}/include"
 
 [tools.gcc]
 path = "{mingw_bin_dir}/gcc.exe"
-type = "windows"
-
-[tools.gxx]
-path = "{mingw_bin_dir}/g++.exe"
-type = "windows"
-
-[tools.ar]
-path = "{mingw_bin_dir}/ar.exe"
 type = "windows"
 
 [sources]
@@ -62,13 +58,11 @@ err = "build.err"
 exitcode = "exitcode.txt"
 
 [build.defines]
-# 编译选项：单条命令直接从 .c 出 .exe，所以 gcc 自己管目标文件，
-# 不需要 assemble/compile 分离的中间步骤。
+# 编译选项（模型可在自己的 [defines] 里覆盖单项）：
 #   -O2        常规优化
 #   -Wall      警告全开（编译期反馈，不影响产物）
-#   -static    libgcc/libstdc++ 静态链接，产物不依赖 MinGW 的 DLL
+#   -static    libgcc 静态链接，产物不依赖 MinGW 运行时 DLL
 c_flags = "-O2 -Wall -static"
-gcc_cmd = "{gcc} {c_flags}"
 
 [build.phases]
 build = [["gcc", "{c_flags}", "{#c_sources}", "-o", "{output}"]]

@@ -1,0 +1,44 @@
+# gas dll model — shared library PE, no entry point.
+# ld -shared emits the DLL; --export-all-symbols puts every global label
+# in the export table (no __declspec equivalent in pure asm).
+# No `run` phase: a library cannot be executed directly.
+id = "dll"
+display_name = "MinGW-w64 gas dll (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gas"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI；全局标号经 --export-all-symbols 全部导出（纯汇编无 __declspec）"
+
+[template]
+path = "toolchains/mingw64-gas/dll/template/main.s"
+model_marker = "MODEL: DLL"
+
+[sources]
+asm_sources = ["dll/template/main.s"]
+
+[defines]
+# -shared + 全符号导出：汇编里没有 __declspec(dllexport)，靠 ld 统一导出。
+# 必须拆成两个 token——一个字符串里塞两个选项会被 ld 当成单个参数。
+dll_shared = "-shared"
+dll_export_all = "--export-all-symbols"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.dll"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+assemble = [["gas", "{gas_flags}", "{#asm_sources}", "-o", "{obj_dir}/{item_stem}.obj"]]
+link = [
+  ["ld", "{dll_shared}", "{dll_export_all}", "-o", "{output}",
+   "{obj_dir}/main.obj", "{kernel32_lib}"],
+]
+# 空列表显式清掉 toolchain 继承来的 run（深合并，不写就继承）。
+run = []

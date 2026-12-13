@@ -1,0 +1,59 @@
+# MinGW-w64 g++ toolchain definition (C++).
+#
+# 与其他两个 toolchain 共享同一个 tools/mingw64 目录，只是入口程序不同：
+#   mingw64-gcc  → gcc.exe  编译 C
+#   mingw64-gpp  → g++.exe  编译 C++
+#   mingw64-gas  → as.exe + ld.exe  纯汇编，不经 C 编译器
+#
+# host 上直接产出 Windows 原生 PE（x86_64），不需要 DOSBox。
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+
+id = "mingw64-gpp"
+display_name = "MinGW-w64 g++ (C++, x86_64)"
+config_version = "1.0.0"
+
+[tools]
+mingw_dir = "{sdk_tools_dir}/mingw64"
+mingw_bin_dir = "{mingw_dir}/bin"
+mingw_target_dir = "{mingw_dir}/x86_64-w64-mingw32"
+mingw_lib_dir = "{mingw_target_dir}/lib"
+mingw_include_dir = "{mingw_target_dir}/include"
+
+[tools.gxx]
+path = "{mingw_bin_dir}/g++.exe"
+type = "windows"
+
+[sources]
+cxx_sources = ["template/main.cxx"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.exe"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+# 编译选项：
+#   -O2                  常规优化
+#   -Wall                警告全开
+#   -static-libstdc++    静态链接 libstdc++（否则要 libstdc++-6.dll）
+#   -static-libgcc       静态链接 libgcc（同上）
+# 两者合用 = 产物不依赖 MinGW 的运行时 DLL，可直接拷走运行。
+cxx_flags = "-O2 -Wall -static-libstdc++ -static-libgcc"
+
+[build.phases]
+build = [["gxx", "{cxx_flags}", "{#cxx_sources}", "-o", "{output}"]]
+run = [["{output}"]]

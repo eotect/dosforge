@@ -1,0 +1,36 @@
+# g++ dll model — shared library PE, no main().
+# -shared emits a DLL; symbols marked __declspec(dllexport) land in the
+# export table. No `run` phase: a library cannot be executed directly.
+id = "dll"
+display_name = "MinGW-w64 g++ dll (x86_64)"
+config_version = "1.0.0"
+toolchain = "mingw64-gpp"
+
+[abi]
+pointer_width = 64
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 8
+notes = "Win64 ABI；入口是 DllMain（进程加载时调用）；导出符号用 __declspec(dllexport)"
+
+[template]
+path = "toolchains/mingw64-gpp/dll/template/main.cxx"
+model_marker = "MODEL: DLL"
+
+[sources]
+cxx_sources = ["dll/template/main.cxx"]
+
+[defines]
+dll_flags = "-shared"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}/{project_name}.dll"
+log = "{obj_dir}/build.log"
+timeout_seconds = 60
+
+[build.phases]
+build = [["gxx", "{cxx_flags}", "{dll_flags}", "{#cxx_sources}", "-o", "{output}"]]
+# 空列表显式清掉 toolchain 继承来的 run（深合并，不写就继承）。
+run = []
