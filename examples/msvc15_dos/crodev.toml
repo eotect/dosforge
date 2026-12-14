@@ -1,0 +1,85 @@
+schema_version = "2.0"
+
+[project]
+name = "msvc15_dos"
+description = ""
+tool_version = "0.1.0"
+
+[toolchain]
+id = "msvc15"
+config_version = "1.0.0"
+
+[model]
+id = "dos"
+display_name = "MSVC 1.5 DOS (16-bit)"
+config_version = "1.0.0"
+
+[tools]
+msvc_dir = "{sdk_tools_dir}\\msvc15"
+msvc_bin_dir = "{msvc_dir}\\bin"
+msvc_include_dir = "{msvc_dir}\\include"
+msvc_lib_dir = "{msvc_dir}\\lib"
+dos_sdk_drive = "d"
+dos_work_drive = "c"
+dos_sdk_path = "{dos_sdk_drive}:"
+dos_msvc_dir = "{dos_sdk_path}\\msvc15"
+
+[tools.cl]
+path = "{msvc_bin_dir}\\CL.EXE"
+type = "windows"
+env = ["PATH={msvc_bin_dir}", "INCLUDE={msvc_include_dir}", "LIB={msvc_lib_dir}"]
+
+[tools.link]
+path = "{msvc_bin_dir}\\LINK.EXE"
+type = "windows"
+env = ["LIB={msvc_lib_dir}"]
+args = "/nologo"
+
+[tools.nmake]
+path = "{msvc_bin_dir}\\NMAKE.EXE"
+type = "windows"
+env = ["PATH={msvc_bin_dir}", "INCLUDE={msvc_include_dir}", "LIB={msvc_lib_dir}"]
+
+[tools.dosbox]
+path = "{sdk_tools_dir}/dosbox-x/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}", "-c", "mount {dos_work_drive} {project_dir}", "-c", "{dos_work_drive}:"]
+
+[tools.devel]
+path = "dir"
+type = "dos"
+file = false
+env = ["PATH={dos_msvc_dir}\\bin;%PATH%", "INCLUDE={dos_msvc_dir}\\include", "LIB={dos_msvc_dir}\\lib"]
+
+# [sources] 多文件扩展：往列表里加文件即可，占位符自动展开
+#   {#name} 每个文件重复一次命令；{item}/{item_stem} 取文件名/去扩展名
+#   {name} 空格连接；{,name} 逗号连接；{+name} '+' 连接
+#   $BUILD(列表,分隔符,目录前缀,/正则$/,替换) 通用列表变换
+
+[sources]
+c_sources = ["main.c"]
+
+[defines]
+cl_flags = "/nologo /c /AS /W3 /Zi"
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}\\{project_name}.exe"
+log = "{obj_dir}\\build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+crt_lib = ""
+link_file = "{obj_dir}\\link.rsp"
+link_args = "$DOSPATH({obj_dir}\\main.obj,{output},{out_dir}\\{project_name}.map,{crt_lib};)"
+
+[build.phases]
+compile = [["cl", "$SPLIT({cl_flags})", "/Fo{obj_dir}\\{item_stem}.obj", "{#c_sources}"]]
+link = [["write_file", "--dos", "--ansi", "{link_file}", "{link_args}"], ["link", "@{link_file}"]]
+run = [["ntvdm32", "-c", "{output}"]]

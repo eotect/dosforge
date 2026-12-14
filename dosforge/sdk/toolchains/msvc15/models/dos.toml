@@ -1,0 +1,25 @@
+# MSVC 1.5 DOS model — 16-bit MS-DOS MZ executable.
+#
+# cl compiles, link links; both run on the host (the Phar Lap TNT stub is
+# baked into the PE), no DOSBox involved. The *artifact* is 16-bit MZ, so
+# it needs ntvdm32 to run on 64-bit Windows.
+#
+# Only the template differs from the toolchain; everything else inherits.
+id = "dos"
+display_name = "MSVC 1.5 DOS (16-bit)"
+config_version = "1.0.0"
+toolchain = "msvc15"
+
+[abi]
+pointer_width = 16
+return_instruction = "ret"
+extern_call_instruction = "call"
+stack_cleanup_unit = 2
+notes = "16 位 DOS：small 模型（近代码近数据），指针 2 字节；cdecl 调用方清栈"
+
+[template]
+path = "toolchains/msvc15/dos/template/main.c"
+model_marker = "MODEL: DOS"
+
+[sources]
+c_sources = ["dos/template/main.c"]

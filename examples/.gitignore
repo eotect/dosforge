@@ -1,3 +1,9 @@
 */build/ 
 */out/ 
-*.swp 
+*.swp
+
+# compiler output that lands next to the sources (/Zi debug info, loose .obj)
+*.pdb
+*.obj
+*.map
+*.rsp

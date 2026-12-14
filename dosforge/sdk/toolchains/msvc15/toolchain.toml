@@ -1,0 +1,130 @@
+# Microsoft Visual C++ 1.5 toolchain definition (1993, 16-bit DOS target).
+#
+# 目录名 msvc15 指 **Visual C++ 1.5**（README.TXT: "Version 1.5,
+# (C) 1993"），不是 VS2015。
+#
+# CL / LINK / NMAKE 都是 Phar Lap TNT DOS extender 打包的 PE32 程序，
+# 自带 extender stub，在 host 上直接运行 —— type = "windows"，不经过
+# DOSBox。但**产物**是 16 位 MZ，64 位 Windows 上跑不了，所以 run 走
+# ntvdm32（NT 虚拟 DOS 机）。
+#
+# 三个工具都靠环境变量找资源，用 [tools.X].env 按命令注入，不改全局：
+#   PATH     CL 要 spawn 子编译器 C1.EXE / C2.EXE，必须在 PATH 上；
+#            找不到时 CL 报的是 "Out of memory"（误导性错误）
+#   INCLUDE  CL 找头文件
+#   LIB      LINK 找 .LIB
+#
+# 占位符在装载期全部求值（{name}/{+name}/{#name}/{xxx}/$BUILD/$SPLIT/$DOSPATH）。
+#
+# 内部定义（builder 装载期注入，非用户可写，供配置引用）：
+#   {sdk_dir}       SDK 根目录（= sdk 目录，恒等语义）
+#   {project_dir}   项目根目录（项目工作目录，绝对路径）
+#   {pkg_tools_dir} 包内 tools 目录（program_home()/tools）
+#   {sdk_tools_dir} SDK 工具目录（sdk_dir/tools）
+
+id = "msvc15"
+display_name = "Microsoft Visual C++ 1.5 (16-bit DOS)"
+config_version = "1.0.0"
+
+[tools]
+# 标量键同时是普通定义，供下面的 env 引用。
+msvc_dir = "{sdk_tools_dir}\\msvc15"
+msvc_bin_dir = "{msvc_dir}\\bin"
+msvc_include_dir = "{msvc_dir}\\include"
+msvc_lib_dir = "{msvc_dir}\\lib"
+
+# DOS 环境布局：D: = sdk/tools，C: = 项目根。
+# 必须写在 [tools] 段内（在第一个 [tools.X] 子表之前），否则 TOML 会把
+# 它们挂到上一个子表下面，变成 tools.nmake.dos_sdk_drive 这种嵌套键，
+# 引用 {dos_sdk_drive} 就展不开了。
+dos_sdk_drive = "d"
+dos_work_drive = "c"
+dos_sdk_path = "{dos_sdk_drive}:"
+dos_msvc_dir = "{dos_sdk_path}\\msvc15"
+
+[tools.cl]
+path = "{msvc_bin_dir}\\CL.EXE"
+type = "windows"
+env = ["PATH={msvc_bin_dir}",
+       "INCLUDE={msvc_include_dir}",
+       "LIB={msvc_lib_dir}"]
+
+# LINK 5.60：命令行是位置式的，而且路径里的 "/" 会被当成选项前缀，
+# 所以参数走 @rsp 响应文件（write_file 生成），不直接拼命令行。
+# args 插在 path 后面 → "LINK.EXE /nologo @build/link.rsp"。
+[tools.link]
+path = "{msvc_bin_dir}\\LINK.EXE"
+type = "windows"
+env = ["LIB={msvc_lib_dir}"]
+args = "/nologo"
+
+[tools.nmake]
+path = "{msvc_bin_dir}\\NMAKE.EXE"
+type = "windows"
+env = ["PATH={msvc_bin_dir}",
+       "INCLUDE={msvc_include_dir}",
+       "LIB={msvc_lib_dir}"]
+
+# dosforge run dosbox —— 直接进 DOS shell，mount 已就绪。
+# 挂载是数据：args 模板即挂载方式。
+[tools.dosbox]
+path = "{sdk_tools_dir}/dosbox-x/dosbox-x.exe"
+type = "windows"
+args = ["-c", "mount {dos_sdk_drive} {sdk_tools_dir}",
+        "-c", "mount {dos_work_drive} {project_dir}",
+        "-c", "{dos_work_drive}:"]
+
+# dosforge run devel —— DOS shell + MSVC 环境（PATH/INCLUDE/LIB）。
+# path = "dir" 是个立即返回的占位命令：env 已经由 builder 转成
+# "-c set K=V" 插在挂载之后，dir 跑完就停在 DOS shell 里。
+# file = false：dir 是 DOS 内建命令，磁盘上没有这个文件，
+# 跳过存在性 precheck。
+[tools.devel]
+path = "dir"
+type = "dos"
+file = false
+env = ["PATH={dos_msvc_dir}\\bin;%PATH%",
+       "INCLUDE={dos_msvc_dir}\\include",
+       "LIB={dos_msvc_dir}\\lib"]
+
+[defines]
+# /nologo 不打印横幅，/c 只编译，/AS small 模型，/W3 警告级别 3，
+# /Zi 生成 CodeView 调试信息（同时产出 msvc.pdb）
+cl_flags = "/nologo /c /AS /W3 /Zi"
+
+[sources]
+c_sources = ["template/main.c"]
+
+[build]
+obj_dir = "build"
+out_dir = "out"
+output = "{out_dir}\\{project_name}.exe"
+log = "{obj_dir}\\build.log"
+timeout_seconds = 60
+
+[build.sentinels]
+ok = "build.ok"
+err = "build.err"
+exitcode = "exitcode.txt"
+
+[build.defines]
+# CL 在链接阶段会自动引入默认 CRT（由 .obj 里的 /DEFAULTLIB 记录决定），
+# 所以 crt_lib 留空 —— 显式给 SLIBC7.LIB 反而会和工作区里的库版本打架。
+crt_lib = ""
+link_file = "{obj_dir}\\link.rsp"
+# LINK 5.60 的位置式参数：obj,exe,map,lib; 末尾的 ; 结束输入。
+# $DOSPATH 把路径翻成反斜杠，否则 "/" 会被当成选项前缀
+# （"/build: unrecognized option"）。
+link_args = "$DOSPATH({obj_dir}\\main.obj,{output},{out_dir}\\{project_name}.map,{crt_lib};)"
+
+[build.phases]
+# /Fo 显式给完整文件名：只给目录时 CL 会把目录名当前缀拼出坏路径。
+compile = [["cl", "$SPLIT({cl_flags})", "/Fo{obj_dir}\\{item_stem}.obj", "{#c_sources}"]]
+# 两步：write_file 生成 rsp（--dos 换行 + --ansi 编码，DOS 工具只认这些），
+# 再 link @rsp。直接拼命令行会被空格和斜杠切坏。
+link = [
+  ["write_file", "--dos", "--ansi", "{link_file}", "{link_args}"],
+  ["link", "@{link_file}"],
+]
+# 16 位 exe 在 64 位 Windows 上直跑不了，交给 NT 虚拟 DOS 机
+run = [["ntvdm32", "-c", "{output}"]]
