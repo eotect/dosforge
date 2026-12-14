@@ -1216,7 +1216,14 @@ def _route_commands(root, phase_name, groups, tools, build_dir, log_rel,
         if output_rel:
             output_path = root / output_rel
             output_path.parent.mkdir(parents=True, exist_ok=True)
-        phases_run.append(phase_name)
+        # One label per COMMAND, not per phase: a phase with several
+        # commands reads better as "link.write_file → link.link" than a
+        # bare "link" that appears twice. The label is
+        # "<phase>.<command>" where <command> is the bare tool name.
+        for raw_cmd in commands:
+            first = raw_cmd[0] if raw_cmd else ""
+            name = Path(str(first)).stem if first else "?"
+            phases_run.append(f"{phase_name}.{name}")
         _run_phase(
             root=root,
             phase_name=phase_name,
@@ -1574,6 +1581,9 @@ def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
                 if op_name not in builtin_names:
                     remaining.append(op_tokens)
                     continue
+                # one label per builtin command, same shape as the
+                # non-builtin path: "<phase>.<tool>"
+                phases_run.append(f"{phase_name}.{op_name}")
                 if op_name == "write_file" or tool_types.get("write_file") == "internal" and op_name == "write_file":
                     # ---- write_file: [<opts>, name, line, line, ...]
                     newline, py_enc, verbose = "\r\n", "mbcs", False
@@ -1662,7 +1672,6 @@ def run_build(root: Path | str, *, sdk_dir: Path | str = None) -> dict:
                     lf.write(f"[{phase_name}] builtin: {op} {arg}\n")
                     lf.flush()
                 _cmder_ipc(op, arg, ipc_dir, float(timeout))
-            phases_run.append(phase_name)
             if not remaining:
                 continue  # all-builtin phase: done
             # mixed phase: only the non-builtin commands still need the
